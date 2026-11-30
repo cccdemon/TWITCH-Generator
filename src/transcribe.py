@@ -85,6 +85,14 @@ def _split_audio_chunks(media_path: Path, out_dir: Path, chunk_seconds: int) -> 
     return sorted(chunk_dir.glob("chunk_*.wav"))
 
 
+def load_cached(cache_path: Path) -> list[TranscriptSegment] | None:
+    """The stored transcript, or None when there is none (or it cannot be read)."""
+    try:
+        return [TranscriptSegment(**s) for s in json.loads(cache_path.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def transcribe(
     media_path: Path,
     cache_path: Path,

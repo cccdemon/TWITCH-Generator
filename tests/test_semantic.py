@@ -166,7 +166,8 @@ def test_assemble_computes_totals_and_selects(model):
     assert h.scores.speech == 95 and h.scores.audio == 60.0        # loudness alone is capped at 60
     assert h.scores.visual is None and "visual" not in h.weights
     assert h.scores.total == pytest.approx(95 * 0.89 + 60 * 0.11, abs=0.01)
-    assert h.transcript.startswith("Satz 10.") and h.start_ms == 100000
+    # the cut carries the lead-in (2 s) and lead-out (3 s, stopped by the next sentence at 140)
+    assert h.transcript.startswith("Satz 10.") and (h.start_ms, h.end_ms) == (98000, 140000)
 
 
 def test_assemble_without_audio_signal_leaves_audio_unavailable():
@@ -177,8 +178,57 @@ def test_assemble_without_audio_signal_leaves_audio_unavailable():
 def test_to_moments_keeps_the_old_shape_for_the_clips_page():
     hs = semantic.assemble([cand(100, 138, humor=10, education=92)], segs(60), CFG, audio=[(100.0, 0.5)])
     m = semantic.to_moments(hs)[0]
-    assert (m.start, m.end, m.category) == (100.0, 138.0, "interesting")
+    assert (m.start, m.end, m.category) == (98.0, 140.0, "interesting")
     assert m.text_score == 0.92 and m.audio_score == 0.3 and 0 < m.score <= 1 and m.hints == "highlight=highlight_0001"
+
+
+def worded():
+    """Two sentences with word times; the segment edges include silence around the words."""
+    return [
+        TranscriptSegment(start=90.0, end=99.5, text="Davor.", words=[[90.4, 91.0, "Davor."]]),
+        TranscriptSegment(start=100.0, end=120.0, text="Erster Satz.",
+                          words=[[100.8, 101.5, "Erster"], [101.6, 118.9, "Satz."]]),
+        TranscriptSegment(start=120.0, end=140.0, text="Zweiter Satz.",
+                          words=[[121.0, 122.0, "Zweiter"], [122.1, 138.6, "Satz."]]),
+        TranscriptSegment(start=140.5, end=150.0, text="Danach.", words=[[140.9, 141.5, "Danach."]]),
+    ]
+
+
+def test_word_edges_drop_the_silence_inside_segment_times():
+    assert semantic.word_edges(100.0, 140.0, worded()) == (100.8, 138.6)
+    assert semantic.word_edges(100.0, 138.0, segs(20)) == (100.0, 138.0)     # no word times: unchanged
+    assert semantic.word_edges(500.0, 520.0, worded()) == (500.0, 520.0)     # nothing spoken there
+
+
+def test_roll_stops_at_neighbouring_speech():
+    # 2 s before 100.8 is free (the word before ends at 91.0); after 138.6 the next word starts at 140.9
+    assert semantic.with_roll(100.8, 138.6, worded(), 2, 3) == (98.8, 140.9)
+    # start of the video, and nothing after the last word
+    assert semantic.with_roll(0.5, 30.0, [], 2, 3) == (0.0, 33.0)
+
+
+def test_roll_is_shortened_at_the_maximum_length_lead_out_first():
+    assert semantic.with_roll(100.0, 279.0, [], 2, 3, max_len=180) == (99.0, 279.0)
+    assert semantic.with_roll(100.0, 280.0, [], 2, 3, max_len=180) == (100.0, 280.0)
+
+
+def test_assemble_cuts_on_word_edges_with_roll(model):
+    hs = semantic.assemble([cand(100, 140, humor=90)], worded(), CFG, audio=[])
+    assert (hs[0].start_ms, hs[0].end_ms) == (98800, 140900)
+    assert hs[0].transcript == "Erster Satz. Zweiter Satz."
+    no_roll = {**CFG, "clips": {**CFG["clips"], "pre_roll_seconds": 0, "post_roll_seconds": 0}}
+    hs = semantic.assemble([cand(100, 140, humor=90)], worded(), no_roll, audio=[])
+    assert (hs[0].start_ms, hs[0].end_ms) == (100800, 138600)
+
+
+def test_engine_moments_are_cut_without_the_legacy_padding():
+    from src import clip
+    from src.models import Moment
+    cfg = {"clip": {"pad_start": 1.5, "pad_end": 1.5}}
+    engine = semantic.to_moments(semantic.assemble([cand(100, 138, humor=90)], segs(60), CFG, audio=[]))[0]
+    assert clip.pads(cfg, engine) == (0.0, 0.0) and clip.pads(cfg, engine.to_dict()) == (0.0, 0.0)
+    legacy = Moment(start=1, end=2, category="funny", score=0.5, title="t", reason="r", hints="vision: x")
+    assert clip.pads(cfg, legacy) == (1.5, 1.5) and clip.pads({}, legacy) == (1.0, 1.0)
 
 
 def test_run_writes_highlights_and_candidates(model, tmp_path):

@@ -68,6 +68,8 @@ def settings(cfg: dict | None) -> dict:
         "max_len": float(c.get("max_duration_seconds", 180)),
         "minimum_score": float(c.get("minimum_score", 70)),
         "max_count": int(c.get("max_count", 0) or 0),
+        "pre_roll": float(c.get("pre_roll_seconds", 2)),
+        "post_roll": float(c.get("post_roll_seconds", 3)),
     }
 
 
@@ -324,6 +326,45 @@ def rate(cands: list[Candidate], segments: list[TranscriptSegment], cfg: dict, *
     return [out[i] for i in sorted(out)]
 
 
+# ---------------------------------------------------------------- boundaries ----
+def _spans(segments: list[TranscriptSegment]) -> list[tuple[float, float]]:
+    """Every spoken unit as (start, end): words where the transcript has them, else the segment."""
+    out: list[tuple[float, float]] = []
+    for seg in segments:
+        words = [(float(w[0]), float(w[1])) for w in (seg.words or []) if w[1] > w[0]]
+        out.extend(words or [(seg.start, seg.end)])
+    return out
+
+
+def word_edges(start: float, end: float, segments: list[TranscriptSegment], slack: float = 0.05
+               ) -> tuple[float, float]:
+    """Tighten a passage onto its first and last word. Segment times include the breath
+    before and the silence after; word times do not. Unchanged without word timestamps."""
+    inside = [(a, b) for a, b in _spans(segments) if a >= start - slack and b <= end + slack]
+    if not inside:
+        return start, end
+    return min(a for a, _ in inside), max(b for _, b in inside)
+
+
+def with_roll(start: float, end: float, segments: list[TranscriptSegment], pre: float, post: float,
+              max_len: float | None = None) -> tuple[float, float]:
+    """Add lead-in and lead-out, but never into neighbouring speech: the roll stops at the
+    end of the word before and at the start of the word after. Shortened (lead-out first)
+    when the clip would exceed `max_len`."""
+    spans = _spans(segments)
+    before = [b for _, b in spans if b <= start + 1e-6]
+    after = [a for a, _ in spans if a >= end - 1e-6]
+    s = max(0.0, start - pre, max(before) if before else 0.0)
+    e = min(end + post, min(after)) if after else end + post
+    s, e = min(s, start), max(e, end)
+    if max_len and e - s > max_len:
+        over = (e - s) - max_len
+        cut = min(over, e - end)
+        e, over = e - cut, over - cut
+        s += min(over, start - s)
+    return round(s, 3), round(e, 3)
+
+
 # ------------------------------------------------------------------ assemble ----
 def audio_score(signal: Signal, start: float, end: float, cap: float) -> float | None:
     """Audio component from the loudness-burst signal (relative, 0..1). Loudness is
@@ -336,7 +377,10 @@ def audio_score(signal: Signal, start: float, end: float, cap: float) -> float |
 
 def assemble(cands: list[Candidate], segments: list[TranscriptSegment], cfg: dict, *,
              audio: Signal | None = None, chat: Signal | None = None) -> list[scoring.Highlight]:
-    """Candidates → validated highlights with deterministic totals, selected and ranked."""
+    """Candidates → validated highlights with deterministic totals, selected and ranked.
+
+    Scores and transcript refer to the passage itself; start/end of the highlight are the
+    cut: the passage on its word edges plus lead-in and lead-out (clips.pre_roll/post_roll)."""
     sc = (cfg or {}).get("scoring") or {}
     cap = float((sc.get("audio") or {}).get("dynamics_cap", 0.6))
     weights = scoring.weights_from(cfg)
@@ -344,8 +388,10 @@ def assemble(cands: list[Candidate], segments: list[TranscriptSegment], cfg: dic
     out = []
     for i, c in enumerate(cands, 1):
         text = " ".join(seg.text.strip() for seg in segments if seg.end > c.start and seg.start < c.end)
+        w0, w1 = word_edges(c.start, c.end, segments)
+        cut0, cut1 = with_roll(w0, w1, segments, s["pre_roll"], s["post_roll"], s["max_len"])
         out.append(scoring.build_highlight(
-            index=i, start=c.start, end=c.end, humor=c.humor, education=c.education,
+            index=i, start=cut0, end=cut1, humor=c.humor, education=c.education,
             excitement=c.excitement, confidence=c.confidence, standalone_context=c.standalone_context,
             audio=audio_score(audio or [], c.start, c.end, cap),
             chat=round(100.0 * max_in(chat, c.start, c.end), 1) if chat else None,
@@ -357,7 +403,8 @@ def assemble(cands: list[Candidate], segments: list[TranscriptSegment], cfg: dic
 
 
 def to_moments(highlights: list[scoring.Highlight]) -> list[Moment]:
-    """The same highlights in the older Moment shape (clips page, post panel, renderer)."""
+    """The same highlights in the older Moment shape (clips page, post panel, renderer).
+    The `highlight=` hint marks them as already padded (see clip.pads)."""
     out = []
     for h in highlights:
         sc = h.scores

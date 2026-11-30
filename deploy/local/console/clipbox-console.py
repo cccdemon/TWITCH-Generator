@@ -35,6 +35,7 @@ from pathlib import Path
 LOCAL = Path(__file__).resolve().parent.parent          # deploy/local
 DATA = Path(os.environ.get("CLIPBOX_DATA", LOCAL.parent.parent / "data"))
 OLLAMA = os.environ.get("CLIPBOX_OLLAMA", "http://127.0.0.1:11434")
+LLAMA = os.environ.get("CLIPBOX_LLAMA", "http://127.0.0.1:8081")     # llama-server, published on loopback
 SYS, PROC = Path("/sys"), Path("/proc")
 
 R = "\033[0m"
@@ -319,7 +320,7 @@ def containers() -> list[tuple[str, bool, str]] | None:
     return sorted(rows)
 
 
-def ollama_models() -> list[dict] | None:
+def _ollama_models() -> list[dict] | None:
     try:
         with urllib.request.urlopen(OLLAMA + "/api/ps", timeout=1.5) as r:
             return json.load(r).get("models", [])
@@ -327,16 +328,40 @@ def ollama_models() -> list[dict] | None:
         return None
 
 
+def _llama_models() -> list[dict] | None:
+    """Models llama-server (router mode) holds in memory right now. It does not report VRAM."""
+    try:
+        with urllib.request.urlopen(LLAMA + "/models", timeout=1.5) as r:
+            rows = json.load(r).get("data", [])
+    except (OSError, ValueError):
+        return None
+    out = []
+    for m in rows:
+        st = m.get("status")
+        if (st.get("value") if isinstance(st, dict) else st) == "loaded":
+            out.append({"name": m.get("id", "?"), "server": "llama.cpp"})
+    return out
+
+
+def ollama_models() -> list[dict] | None:
+    """Loaded models of both local servers; None only when neither answers."""
+    a, b = _llama_models(), _ollama_models()
+    return None if a is None and b is None else (a or []) + (b or [])
+
+
 def archive() -> dict:
     try:
-        vods = [p for p in DATA.iterdir() if p.is_dir() and p.name.isdigit()]
+        vods = [p for p in DATA.iterdir() if p.is_dir() and (p.name.isdigit() or p.name.startswith("local-"))]
         return {"vods": len(vods), "clips": sum(len(list((v / "clips").glob("*.mp4"))) for v in vods)}
     except OSError:
         return {}
 
 
 def _vod_id(j: dict) -> str:
-    m = re.search(r"(\d{6,})", str(j.get("vod", "")))
+    vod = str(j.get("vod", ""))
+    if vod.startswith("local-"):
+        return vod
+    m = re.search(r"(\d{6,})", vod)
     return m.group(1) if m else ""
 
 
@@ -422,11 +447,14 @@ def p_llm(s: Sampler, w: int) -> list[str]:
     llm, wh = m.get("llm") or {}, m.get("whisper") or {}
     models = s.d.get("ollama")
     if models is None:
-        model = f"{RED}OLLAMA ANTWORTET NICHT{R}"
+        model = f"{RED}MODELL-SERVER ANTWORTEN NICHT{R}"
     elif not models:
         model = f"{DIM}kein Modell im Speicher (lädt bei Bedarf){R}"
     else:
-        model = "  ".join(f"{W}{x.get('name', '?')}{R} {DIM}{x.get('size_vram', 0) / 2**30:.1f} GB VRAM{R}" for x in models)
+        model = "  ".join(
+            f"{W}{x.get('name', '?')}{R} " + (f"{DIM}{x['server']}{R}" if x.get("server")
+                                              else f"{DIM}{x.get('size_vram', 0) / 2**30:.1f} GB VRAM{R}")
+            for x in models)
     last = llm.get("last") or {}
     live = job.get("running")
     tag = "" if live else f" {DIM}· alt{R}"

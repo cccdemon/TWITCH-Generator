@@ -143,6 +143,18 @@ def clip_name(moment: Moment) -> str:
     return f"{int(moment.start)}_{moment.category}_{slug(moment.title)}"
 
 
+def pads(cfg: dict | None, moment) -> tuple[float, float]:
+    """Seconds added before / after a moment when it is cut.
+
+    Moments of the highlight engine (hint `highlight=…`) already carry their lead-in and
+    lead-out, placed between words; everything else gets clip.pad_start / pad_end."""
+    hints = moment.get("hints") if isinstance(moment, dict) else getattr(moment, "hints", "")
+    if str(hints or "").startswith("highlight="):
+        return 0.0, 0.0
+    c = (cfg or {}).get("clip") or {}
+    return float(c.get("pad_start", 1.0)), float(c.get("pad_end", 1.0))
+
+
 def render_clip(
     source: Path,
     moment: Moment,

@@ -1,6 +1,7 @@
 # ClipBox local config: TWITCH-Generator on the home PC, zero cloud tokens.
 # Copy of the main config.yaml with these deviations:
-#   llm.provider: ollama, whisper.backend: whispercpp-server, whisper.model large-v3-q8_0,
+#   llm.provider: llamacpp, pipeline.mode: engine (highlight engine, see ARCHITECTURE.md),
+#   whisper.backend: whispercpp-server, whisper.model large-v3-q8_0,
 #   vision.concurrency: 1, vision.interval_seconds: 15 (6-hour budget; see docs/spike-results.md).
 # Env vars hold secrets (deploy/local/.env); this holds tunables.
 
@@ -8,9 +9,17 @@ download:
   format: "best"
   reuse_existing: true
 
-# Local models via Ollama (ROCm). The Claude model names further down are ignored.
+# Highlight engine: windowed analysis of the spoken word, one global rating, totals computed
+# by the app → highlights.json. "legacy" brings back the fusion pipeline (chat/audio/text/video);
+# set llm.provider back to ollama with it, the legacy prompts were tuned on gpt-oss.
+pipeline:
+  mode: engine
+
+# Local models. llamacpp = llama-server (Vulkan, compose service "llama", presets in
+# llama/models.ini); ollama = the older path, its settings stay for the switch back.
+# The Claude model names further down are ignored.
 llm:
-  provider: ollama
+  provider: llamacpp
   ollama:
     base_url: http://ollama:11434
     # analyze + refine. gpt-oss:20b (13 GB MXFP4, reasoning model) judged the same 30

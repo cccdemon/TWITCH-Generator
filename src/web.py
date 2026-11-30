@@ -27,6 +27,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import clip as clip_stage
+from . import ingest
 from . import oauth
 from . import poster_client
 from . import posting
@@ -101,6 +102,8 @@ def _vod_groups() -> list[dict]:
 
 
 def _job_vod_id(vod: str) -> str | None:
+    if ingest.is_local(vod):
+        return ingest.source_id(vod)
     try:
         return twitch_stage.parse_vod_id(vod)
     except ValueError:
@@ -418,6 +421,36 @@ async def create_jobs(request: Request, _: str = Depends(current_user)) -> Redir
     for vod in selected:
         manager.submit(vod, no_upload=no_upload, title=vod)
     return RedirectResponse(f"{BASE}/", status_code=303)
+
+
+@app.put("/api/upload")
+async def upload_video(request: Request, name: str, no_upload: bool = True,
+                       _: str = Depends(current_user)) -> JSONResponse:
+    """Take a video file as the raw request body (streamed to disk, never held in memory)
+    and queue it like a VOD. `name` is the original file name."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name).strip("._") or "video"
+    if Path(safe).suffix.lower() not in ingest.VIDEO_SUFFIXES:
+        raise HTTPException(415, f"unsupported file type — one of {', '.join(sorted(ingest.VIDEO_SUFFIXES))}")
+    updir = ingest.uploads_dir()
+    updir.mkdir(parents=True, exist_ok=True)
+    dest = updir / safe
+    tmp = updir / (safe + ".part")
+    try:
+        with tmp.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        if tmp.stat().st_size == 0:
+            raise HTTPException(400, "empty upload")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    try:
+        vid = ingest.adopt(dest, move=True, title=Path(name).stem)
+    except RuntimeError as e:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(415, str(e)) from e
+    job = manager.submit(vid, no_upload=no_upload, title=Path(name).stem)
+    return JSONResponse({"ok": True, "vod_id": vid, "job": job.id})
 
 
 @app.post("/jobs/{job_id}/cancel")

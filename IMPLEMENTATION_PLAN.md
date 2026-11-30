@@ -31,7 +31,9 @@ Legende: ✅ erledigt · ▶ in Arbeit · ☐ offen · ⚠ braucht Entscheidung
 
 Ziel: Aus einem Video entsteht `highlights.json` im Format der Spezifikation, das Total wird
 von der Anwendung berechnet, Clips werden geschnitten. Nur Sprache, Akustik wie heute
-(Lautheit). Die neue Strecke liegt hinter `pipeline.mode: engine`; Standard ist `legacy`.
+(Lautheit). Die neue Strecke liegt hinter `pipeline.mode: engine`; Standard im Code ist
+`legacy`, ClipBox (`deploy/local/config.yaml`) läuft seit 2026-11-30 auf `engine` mit
+`llamacpp`.
 
 | | Schritt | Dateien |
 |---|---|---|
@@ -45,10 +47,11 @@ von der Anwendung berechnet, Clips werden geschnitten. Nur Sprache, Akustik wie 
 | ✅ | Kandidaten zusammenführen, globale Bewertung auf gemeinsamer Skala, Grenzen an Satzkanten | `src/semantic.py` |
 | ✅ | `highlights.json` schreiben, `moments.json` daraus ableiten (Clips-Seite und Post-Panel laufen weiter) | `src/semantic.py`, `src/main.py` |
 | ✅ | Erster voller Lauf auf der Box (3-h-VOD) | siehe unten |
-| ☐ | Grenzen an Wortkanten (heute Segmentkanten), Vor-/Nachlauf aus `clips.pre_roll/post_roll` | `src/semantic.py`, `src/clip.py` |
-| ☐ | Eingabe: Upload und lokale Datei neben Twitch | `src/ingest.py`, `src/web.py` |
-| ☐ | Einzelstufen aufrufbar: `python -m src.main stage <name>` | `src/main.py` |
-| ☐ | Messlauf mit mehreren VODs und Urteil über die Auswahl; danach `engine` als Standard für ClipBox | `docs/` |
+| ✅ | Grenzen an Wortkanten, Vor-/Nachlauf aus `clips.pre_roll/post_roll` (endet an der Nachbar-Sprache; alte Polsterung `clip.pad_*` entfällt für diese Clips) | `src/semantic.py`, `src/clip.py` |
+| ✅ | Eingabe: Upload (Startseite, `PUT /api/upload`) und lokale Datei neben Twitch; ohne Chat-Signal | `src/ingest.py`, `src/web.py` |
+| ✅ | Einzelstufen: `python -m src.main stage transcribe\|analyze\|rate\|score\|cut --vod <id>`; `score` rechnet ohne Modell neu | `src/main.py` |
+| ✅ | `engine` + `llamacpp` als Standard für ClipBox (auf Ansage des Nutzers, vor dem Mehr-VOD-Messlauf) | `deploy/local/config.yaml` |
+| ☐ | Messlauf mit mehreren VODs und Urteil über die Auswahl | `docs/` |
 
 ### Erster voller Lauf (2026-11-30, VOD 3 h 1 min, alles neu berechnet)
 

@@ -258,9 +258,9 @@ def clip_exists(vod_dir: Path, clip: str) -> bool:
 
 
 def _orig_window(moment: dict, cfg: dict) -> tuple[float, float]:
-    c = cfg.get("clip") or {}
-    start = max(0.0, float(moment["start"]) - float(c.get("pad_start", 1.0)))
-    return start, float(moment["end"]) + float(c.get("pad_end", 1.0))
+    from . import clip as clip_stage
+    pad_start, pad_end = clip_stage.pads(cfg, moment)
+    return max(0.0, float(moment["start"]) - pad_start), float(moment["end"]) + pad_end
 
 
 def _moment(clip: str, moments: dict[int, dict]) -> dict:

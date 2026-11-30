@@ -159,7 +159,7 @@
         <p class="muted">Search a streamer above, or paste a VOD url/id directly:</p>
       {% endif %}
 
-      <label style="margin-top:12px">Direct VOD url or id (optional)</label>
+      <label style="margin-top:12px">Direct VOD url or id, or the path of a video file on the box (optional)</label>
       <input type="text" name="direct_vod" placeholder="https://www.twitch.tv/videos/123456789">
 
       <div class="row" style="margin-top:16px">
@@ -168,6 +168,46 @@
       </div>
     </form>
   </section>
+
+  <!-- UPLOAD -->
+  <section class="card">
+    <h2>Video-Datei hochladen</h2>
+    <p class="muted">MP4, MOV, MKV, WebM. Die Datei wird wie ein VOD verarbeitet (ohne Chat-Signal).</p>
+    <div class="row">
+      <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" style="flex:1">
+      <button type="button" id="upbtn">Hochladen + verarbeiten</button>
+    </div>
+    <p class="muted" id="upmsg" style="margin-top:8px"></p>
+  </section>
+  <script>
+  (function () {
+    const btn = document.getElementById('upbtn'), inp = document.getElementById('upfile'),
+          msg = document.getElementById('upmsg');
+    btn.addEventListener('click', () => {
+      const f = inp.files[0];
+      if (!f) { msg.textContent = 'Keine Datei gewählt.'; return; }
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', '{{ base }}/api/upload?name=' + encodeURIComponent(f.name));
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable) msg.textContent = 'Upload ' + Math.round(100 * e.loaded / e.total) + ' % (' +
+          Math.round(e.loaded / 1e6) + ' / ' + Math.round(e.total / 1e6) + ' MB)';
+      };
+      xhr.onload = () => {
+        btn.disabled = false;
+        if (xhr.status === 200) { msg.textContent = 'Hochgeladen, Job gestartet.'; location.reload(); }
+        else {
+          let d = xhr.responseText;
+          try { d = JSON.parse(d).detail || d; } catch (e) {}
+          msg.textContent = 'Fehler ' + xhr.status + ': ' + d;
+        }
+      };
+      xhr.onerror = () => { btn.disabled = false; msg.textContent = 'Upload abgebrochen (Verbindung).'; };
+      btn.disabled = true;
+      msg.textContent = 'Upload startet ...';
+      xhr.send(f);
+    });
+  })();
+  </script>
 
   <!-- JOBS -->
   <section class="card">
