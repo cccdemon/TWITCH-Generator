@@ -200,6 +200,11 @@ def _moments_map(vod_id: str) -> dict[int, dict]:
     return out
 
 
+# Category names of both analysis paths as the clips page shows them.
+CAT_LABELS = {"funny": "Humor", "interesting": "Wissen", "exciting": "Spannung", "statement": "Aussage",
+              "emotional": "Emotion", "skillful": "Können"}
+
+
 def _highlights_map(vod_id: str) -> dict[str, dict]:
     """highlight id -> entry of highlights.json (highlight engine runs only)."""
     try:
@@ -703,7 +708,7 @@ def clips_vod(request: Request, vod_id: str, msg: str | None = None, _: str = De
     return _TEMPLATES.TemplateResponse(
         request, "clips_vod.html",
         {
-            "base": BASE, "vod": vod_id, "clips": clips, "message": msg,
+            "base": BASE, "vod": vod_id, "clips": clips, "message": msg, "cat_labels": CAT_LABELS,
             "label": _vod_label(vod_id),
             "usd": cost["usd"] if cost else None,
             "src_mb": _source_mb(data_dir() / vod_id),

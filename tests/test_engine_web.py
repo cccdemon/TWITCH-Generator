@@ -79,6 +79,7 @@ def test_clips_page_shows_highlight_scores(client, data):
     assert hl["education"] == 91 and hl["audio"] == 30.0 and hl["total"] == hs[0].scores.total
     page = client.get("/clips/4711").text
     assert "Wissen 91" in page and f"{hs[0].scores.total:.1f} / 100" in page
+    assert 'data-cat="interesting" data-src="engine"' in page and 'class="badge cat">Wissen<' in page
     assert "Erklärt &lt;den&gt; Kern." in page                       # escaped
 
 
@@ -90,4 +91,5 @@ def test_legacy_clips_have_no_highlight_block(client, data):
                                        encoding="utf-8")
     (work / "clips" / "5_funny_t.mp4").write_bytes(b"x")
     assert client.get("/api/clips/4712").json()["clips"][0]["hl"] is None
-    assert "score 0.80" in client.get("/clips/4712").text
+    page = client.get("/clips/4712").text
+    assert "score 0.80" in page and 'data-cat="funny" data-src="legacy"' in page and "Humor<" in page

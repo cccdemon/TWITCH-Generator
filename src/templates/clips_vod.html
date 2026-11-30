@@ -18,6 +18,22 @@
   .badge { font-size:11px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mut); }
   .badge.rawbadge { border-color:#b8860b; color:#f0c674; }
   .badge.hltotal { border-color:#2e7d5b; color:#8fe3b8; font-weight:600; }
+  /* category marking: stripe on the card, coloured badge, filter chips */
+  .clip { --cat:#3a4458; border-top:4px solid var(--cat); }
+  .clip[data-cat="funny"] { --cat:#e0b341; }
+  .clip[data-cat="interesting"] { --cat:#4da3ff; }
+  .clip[data-cat="exciting"] { --cat:#ff6b5e; }
+  .clip[data-cat="statement"] { --cat:#b98cff; }
+  .clip[data-cat="emotional"] { --cat:#ff8fc7; }
+  .clip[data-cat="skillful"] { --cat:#5fd38a; }
+  .badge.cat { border-color:var(--cat); color:var(--cat); font-weight:600; }
+  .badge.engine { border-color:#2e7d5b; color:#8fe3b8; }
+  .clip.hidden { display:none; }
+  #filters { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  #filters button { background:transparent; border:1px solid var(--line); color:var(--mut); border-radius:99px;
+                    padding:5px 12px; font-size:13px; cursor:pointer; }
+  #filters button .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+  #filters button.on { color:var(--fg, #e8eefc); border-color:var(--acc); background:#16223a; }
   .scores { font-size:12px; color:var(--mut); }
   .muted { color:var(--mut); }
   .dl { margin-top:4px; }
@@ -100,15 +116,16 @@
 <main>
   {% if message %}<div style="background:#16223a;border:1px solid #244;color:#bfe;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ message }}</div>{% endif %}
   {% if not clips %}<p class="muted" id="empty">No clips yet — open the <a href="{{ base }}/edit/{{ vod }}">✂ Editor</a> to cut clips from the detected highlights.</p>{% endif %}
+  <div id="filters"></div>
   <div class="grid" id="grid">
     {% for c in clips %}
-    <div class="clip" data-name="{{ c.name }}" data-rendered="{{ 1 if c.rendered else 0 }}" data-raw="{{ 1 if c.raw else 0 }}" data-post-status="{{ post_state.get(c.name, '') }}">
+    <div class="clip" data-cat="{{ c.category }}" data-src="{{ 'engine' if c.hl else 'legacy' }}" data-name="{{ c.name }}" data-rendered="{{ 1 if c.rendered else 0 }}" data-raw="{{ 1 if c.raw else 0 }}" data-post-status="{{ post_state.get(c.name, '') }}">
       <video controls preload="metadata" src="{{ base }}/clips/{{ vod }}/{{ c.name }}"></video>
       <div class="body">
         <span class="title">{{ c.title }}</span>
         <span>
-          {% if c.category %}<span class="badge">{{ c.category }}</span>{% endif %}
-          {% if c.hl %}<span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
+          {% if c.category %}<span class="badge cat">{{ cat_labels.get(c.category, c.category) }}</span>{% endif %}
+          {% if c.hl %}<span class="badge engine">Engine</span> <span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
           {% elif c.score is not none %}<span class="badge">score {{ "%.2f"|format(c.score) }}</span>{% endif %}
         </span>
         {% if c.hl %}
@@ -128,16 +145,46 @@
 </main>
 <script>
 const BASE = "{{ base }}", VOD = "{{ vod }}", TIKTOK = {{ 'true' if tiktok and tiktok.connected else 'false' }};
+const CAT_LABELS = {{ cat_labels|tojson }};
+const CAT_COLORS = {funny: "#e0b341", interesting: "#4da3ff", exciting: "#ff6b5e", statement: "#b98cff",
+                    emotional: "#ff8fc7", skillful: "#5fd38a"};
+let FILTER = {cat: "", src: ""};
 function fmt(n) { return (n === null || n === undefined) ? "" : n.toFixed(2); }
+// Filter chips: one per category that occurs, plus the analysis path when both are present.
+function buildFilters() {
+  const cards = [...document.querySelectorAll('#grid .clip')], box = document.getElementById('filters');
+  const count = (k, v) => cards.filter(e => e.dataset[k] === v).length;
+  const cats = [...new Set(cards.map(e => e.dataset.cat).filter(Boolean))];
+  const srcs = [...new Set(cards.map(e => e.dataset.src))];
+  if (cats.every(c => c !== FILTER.cat)) FILTER.cat = "";
+  if (srcs.every(s => s !== FILTER.src)) FILTER.src = "";
+  const chip = (key, val, label, color) =>
+    `<button type="button" data-key="${key}" data-val="${val}" class="${FILTER[key] === val ? 'on' : ''}">` +
+    (color ? `<span class="dot" style="background:${color}"></span>` : '') + label + `</button>`;
+  let html = cats.length > 1 ? chip("cat", "", `Alle (${cards.length})`) +
+    cats.map(c => chip("cat", c, `${CAT_LABELS[c] || c} (${count("cat", c)})`, CAT_COLORS[c] || "#3a4458")).join("") : "";
+  if (srcs.length > 1) html += `<span style="width:16px"></span>` + chip("src", "", "beide Analysen") +
+    chip("src", "engine", `Highlight Engine (${count("src", "engine")})`) +
+    chip("src", "legacy", `bisherige Analyse (${count("src", "legacy")})`);
+  box.innerHTML = html;
+  for (const e of cards)
+    e.classList.toggle("hidden", (FILTER.cat && e.dataset.cat !== FILTER.cat) || (FILTER.src && e.dataset.src !== FILTER.src) || false);
+}
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("#filters button"); if (!b) return;
+  FILTER[b.dataset.key] = b.dataset.val; buildFilters();
+});
+document.addEventListener("DOMContentLoaded", buildFilters);
 function card(c) {
   const el = document.createElement('div');
   el.className = 'clip'; el.dataset.name = c.name;
+  el.dataset.cat = c.category || ""; el.dataset.src = c.hl ? "engine" : "legacy";
   el.dataset.rendered = c.rendered ? "1" : "0"; el.dataset.raw = c.raw ? "1" : "0";
   const src = `${BASE}/clips/${VOD}/${c.name}`;
-  const cat = c.category ? `<span class="badge">${c.category}</span>` : '';
+  const cat = c.category ? `<span class="badge cat">${CAT_LABELS[c.category] || c.category}</span>` : '';
   const h = c.hl, n0 = v => Math.round(v), has = v => v !== null && v !== undefined;
   const tx = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
-  const score = h ? `<span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
+  const score = h ? `<span class="badge engine">Engine</span> <span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
     : has(c.score) ? `<span class="badge">score ${fmt(c.score)}</span>` : '';
   const scores = h
     ? `<span class="scores">Humor ${n0(h.humor)} · Wissen ${n0(h.education)} · Spannung ${n0(h.excitement)}` +
@@ -164,6 +211,7 @@ async function refresh() {
     const grid = document.getElementById('grid');
     const have = new Set([...grid.querySelectorAll('.clip')].map(e => e.dataset.name));
     for (const c of clips) if (!have.has(c.name)) grid.appendChild(card(c));
+    buildFilters();
     const emp = document.getElementById('empty'); if (emp && clips.length) emp.style.display = 'none';
     document.getElementById('count').textContent = clips.length;
     document.getElementById('progress').style.display = busy ? '' : 'none';
