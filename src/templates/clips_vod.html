@@ -17,6 +17,7 @@
   .title { font-weight:600; font-size:14px; }
   .badge { font-size:11px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mut); }
   .badge.rawbadge { border-color:#b8860b; color:#f0c674; }
+  .badge.hltotal { border-color:#2e7d5b; color:#8fe3b8; font-weight:600; }
   .scores { font-size:12px; color:var(--mut); }
   .muted { color:var(--mut); }
   .dl { margin-top:4px; }
@@ -107,9 +108,14 @@
         <span class="title">{{ c.title }}</span>
         <span>
           {% if c.category %}<span class="badge">{{ c.category }}</span>{% endif %}
-          {% if c.score is not none %}<span class="badge">score {{ "%.2f"|format(c.score) }}</span>{% endif %}
+          {% if c.hl %}<span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
+          {% elif c.score is not none %}<span class="badge">score {{ "%.2f"|format(c.score) }}</span>{% endif %}
         </span>
-        {% if c.audio is not none %}
+        {% if c.hl %}
+        <span class="scores">Humor {{ "%.0f"|format(c.hl.humor) }} · Wissen {{ "%.0f"|format(c.hl.education) }} · Spannung {{ "%.0f"|format(c.hl.excitement) }}{% if c.hl.audio is not none %} · Ton {{ "%.0f"|format(c.hl.audio) }}{% endif %}{% if c.hl.chat is not none %} · Chat {{ "%.0f"|format(c.hl.chat) }}{% endif %}{% if c.hl.visual is not none %} · Bild {{ "%.0f"|format(c.hl.visual) }}{% endif %}</span>
+        <span class="scores">{{ "%.0f"|format(c.hl.duration) }} s · sicher {{ "%.0f"|format(c.hl.confidence) }} · allein verständlich {{ "%.0f"|format(c.hl.standalone) }}</span>
+        {% if c.hl.reason %}<span class="muted" style="font-size:12px">{{ c.hl.reason }}</span>{% endif %}
+        {% elif c.audio is not none %}
         <span class="scores">a={{ "%.2f"|format(c.audio) }} · t={{ "%.2f"|format(c.text) }} · v={{ "%.2f"|format(c.video) }}</span>
         {% endif %}
         <span class="muted" style="font-size:12px">{{ c.size_mb }} MB</span>
@@ -129,9 +135,17 @@ function card(c) {
   el.dataset.rendered = c.rendered ? "1" : "0"; el.dataset.raw = c.raw ? "1" : "0";
   const src = `${BASE}/clips/${VOD}/${c.name}`;
   const cat = c.category ? `<span class="badge">${c.category}</span>` : '';
-  const score = (c.score !== null && c.score !== undefined) ? `<span class="badge">score ${fmt(c.score)}</span>` : '';
-  const scores = (c.audio !== null && c.audio !== undefined)
-    ? `<span class="scores">a=${fmt(c.audio)} · t=${fmt(c.text)} · v=${fmt(c.video)}</span>` : '';
+  const h = c.hl, n0 = v => Math.round(v), has = v => v !== null && v !== undefined;
+  const tx = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+  const score = h ? `<span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
+    : has(c.score) ? `<span class="badge">score ${fmt(c.score)}</span>` : '';
+  const scores = h
+    ? `<span class="scores">Humor ${n0(h.humor)} · Wissen ${n0(h.education)} · Spannung ${n0(h.excitement)}` +
+      (has(h.audio) ? ` · Ton ${n0(h.audio)}` : '') + (has(h.chat) ? ` · Chat ${n0(h.chat)}` : '') +
+      (has(h.visual) ? ` · Bild ${n0(h.visual)}` : '') + `</span>` +
+      `<span class="scores">${n0(h.duration)} s · sicher ${n0(h.confidence)} · allein verständlich ${n0(h.standalone)}</span>` +
+      (h.reason ? `<span class="muted" style="font-size:12px">${tx(h.reason)}</span>` : '')
+    : has(c.audio) ? `<span class="scores">a=${fmt(c.audio)} · t=${fmt(c.text)} · v=${fmt(c.video)}</span>` : '';
   el.innerHTML =
     `<video controls preload="metadata" src="${src}"></video>`+
     `<div class="body"><span class="title">${c.title}</span>`+

@@ -94,6 +94,35 @@
     {% endif %}
   </section>
 
+  <!-- ANALYSIS -->
+  <section class="card">
+    <h2>Analyse <small class="muted" style="font-size:13px">— gilt für neue Jobs</small></h2>
+    <form method="post" action="{{ base }}/engine">
+      <label class="vod" style="align-items:flex-start">
+        <input type="radio" name="mode" value="legacy" {{ 'checked' if engine.mode == 'legacy' }} style="margin-top:4px">
+        <span><strong>Bisherige Analyse</strong><br>
+          <small class="muted">Chat, Lautstärke, Text und Bild zusammen. Findet Spiel-Momente (Tode, Angriffe, Reaktionen). Clips 20–45 s.</small></span>
+      </label>
+      <label class="vod" style="align-items:flex-start">
+        <input type="radio" name="mode" value="engine" {{ 'checked' if engine.mode == 'engine' }} style="margin-top:4px">
+        <span><strong>Highlight Engine (neu, im Test)</strong><br>
+          <small class="muted">Gesprochenes Wort in Fenstern, Bewertung 0–100 je Kategorie, Schnitt an Wortkanten. Clips 15–180 s.
+          Stand 30.11.: wählt fast nur Erklär-Stellen, Spiel-Momente fallen durch.</small></span>
+      </label>
+      <div class="grid2" style="margin-top:12px">
+        <div><label>Mindest-Score (0–100)
+          <input type="number" name="minimum_score" min="0" max="100" step="1" value="{{ '%g'|format(engine.minimum_score) }}"></label></div>
+        <div><label>Höchstens Clips pro Video (0 = alle)
+          <input type="number" name="max_count" min="0" max="100" step="1" value="{{ engine.max_count }}"></label></div>
+        <div><label>Chat-Anteil am Score in % (0 = aus, nur Twitch)
+          <input type="number" name="chat_weight" min="0" max="50" step="1" value="{{ engine.chat_weight }}"></label></div>
+      </div>
+      <p class="muted" style="font-size:12px">Score, Clip-Anzahl und Chat-Anteil wirken nur in der Highlight Engine.
+        Aktives Sprachmodell: {{ engine.provider }}.</p>
+      <button type="submit">Speichern</button>
+    </form>
+  </section>
+
   <!-- SETTINGS -->
   <section class="card">
     <h2>Settings (.env values)</h2>

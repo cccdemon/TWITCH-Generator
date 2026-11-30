@@ -32,16 +32,17 @@ from . import oauth
 from . import poster_client
 from . import posting
 from . import pricing
+from . import scoring
 from . import sysmon
 from . import timing
 from . import twitch as twitch_stage
 from . import upload as upload_stage
-from .config import data_dir, load_config, root_path
+from .config import data_dir, load_config, override_path, root_path
 from .jobs import manager
 from .models import TranscriptSegment
 
 # What to keep when "freeing" a VOD (delete the heavy source, keep the output).
-_FREE_KEEP = {"clips", "moments.json", "cost.json", "info.json",
+_FREE_KEEP = {"clips", "moments.json", "highlights.json", "cost.json", "info.json",
               # small files the posting panel still needs (signals, snapping, AI tags, post state)
               "posts.json", "transcript.json", "audio.json", "chat.json", "facecam.json"}
 from .settings_store import (
@@ -199,6 +200,29 @@ def _moments_map(vod_id: str) -> dict[int, dict]:
     return out
 
 
+def _highlights_map(vod_id: str) -> dict[str, dict]:
+    """highlight id -> entry of highlights.json (highlight engine runs only)."""
+    try:
+        rows = json.loads((data_dir() / vod_id / "highlights.json").read_text(encoding="utf-8"))
+        return {h["id"]: h for h in rows}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def _highlight_view(m: dict, hmap: dict[str, dict]) -> dict | None:
+    """What the clips page shows of a moment's highlight: scores 0..100 and the reason."""
+    hint = str(m.get("hints") or "")
+    h = hmap.get(hint.split("=", 1)[1]) if hint.startswith("highlight=") else None
+    if not h:
+        return None
+    s = h.get("scores") or {}
+    return {"total": s.get("total"), "humor": s.get("humor"), "education": s.get("education"),
+            "excitement": s.get("excitement"), "audio": s.get("audio"), "visual": s.get("visual"),
+            "chat": s.get("chat"), "confidence": s.get("confidence"),
+            "standalone": s.get("standalone_context"), "category": h.get("primary_category"),
+            "duration": h.get("duration_seconds"), "reason": h.get("reason") or h.get("description") or ""}
+
+
 def _clip_names(vod_dir: Path) -> list[str]:
     """Rendered clips plus raw pieces that are not rendered yet (render-at-post)."""
     clips_dir = vod_dir / "clips"
@@ -214,6 +238,7 @@ def _clips_detail(vod_id: str) -> list[dict]:
     vdir = data_dir() / vod_id
     clips_dir = vdir / "clips"
     mm = _moments_map(vod_id)
+    hmap = _highlights_map(vod_id)
     res: list[dict] = []
     for name in _clip_names(vdir):
         f = clips_dir / name
@@ -235,6 +260,7 @@ def _clips_detail(vod_id: str) -> list[dict]:
             "audio": m.get("audio_score"),
             "text": m.get("text_score"),
             "video": m.get("video_score"),
+            "hl": _highlight_view(m, hmap),
         })
     return res
 
@@ -350,6 +376,33 @@ def _llm_provider() -> str:
         return "anthropic"
 
 
+def _engine_view() -> dict:
+    """Analysis settings as the start page shows them (effective values, all layers)."""
+    try:
+        cfg = load_config()
+    except Exception:  # noqa: BLE001 — a broken config must not take the UI down
+        cfg = {}
+    c = cfg.get("clips") or {}
+    w = scoring.weights_from(cfg)
+    return {"mode": "engine" if (cfg.get("pipeline") or {}).get("mode") == "engine" else "legacy",
+            "provider": _llm_provider(),
+            "minimum_score": float(c.get("minimum_score", 70)), "max_count": int(c.get("max_count", 0) or 0),
+            "chat_weight": round(100 * w["chat"] / (sum(w.values()) or 1)),
+            "overridden": override_path().exists()}
+
+
+def _write_override(update: dict) -> None:
+    """Merge `update` into data/config_override.json (the config files are read-only)."""
+    from .config import _merge
+    p = override_path()
+    try:
+        cur = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cur = {}
+    p.write_text(json.dumps(_merge(cur if isinstance(cur, dict) else {}, update), ensure_ascii=False, indent=2),
+                 encoding="utf-8")
+
+
 def _render(request: Request, vods=None, message: str | None = None) -> HTMLResponse:
     return _TEMPLATES.TemplateResponse(
         request,
@@ -359,6 +412,7 @@ def _render(request: Request, vods=None, message: str | None = None) -> HTMLResp
             "user": request.session.get("user"),
             "settings": current_view(),
             "llm_provider": _llm_provider(),
+            "engine": _engine_view(),
             "platforms": oauth.all_status(),
             "jobs": manager.list(),
             "vods": vods,
@@ -397,6 +451,31 @@ async def update_settings(request: Request, _: str = Depends(current_user)) -> H
 
     save_settings(stored)
     return _render(request, message="Settings saved.")
+
+
+@app.post("/engine")
+def update_engine(mode: str = Form(...), minimum_score: float = Form(70), max_count: int = Form(12),
+                  chat_weight: float = Form(0), _: str = Depends(current_user)) -> RedirectResponse:
+    """Analysis path and selection thresholds for the next jobs (data/config_override.json)."""
+    if mode not in ("legacy", "engine"):
+        raise HTTPException(400, "mode must be legacy or engine")
+    share = max(0.0, min(50.0, chat_weight)) / 100
+    base = scoring.DEFAULT_WEIGHTS
+    rest = sum(v for k, v in base.items() if k != "chat") or 1.0
+    update: dict = {
+        "pipeline": {"mode": mode},
+        "clips": {"minimum_score": max(0.0, min(100.0, minimum_score)), "max_count": max(0, min(100, max_count))},
+        # chat takes its share, the specification's weights keep their proportions in the rest
+        "scoring": {"weights": {f"{k}_weight": (share if k == "chat" else v / rest * (1 - share))
+                                for k, v in base.items()}},
+    }
+    # the two local servers belong to one path each: llama.cpp to the engine, Ollama (tuned
+    # prompts, gpt-oss) to the fusion pipeline. The cloud provider serves both.
+    if _llm_provider() != "anthropic":
+        update["llm"] = {"provider": "llamacpp" if mode == "engine" else "ollama"}
+    _write_override(update)
+    label = "Highlight Engine" if mode == "engine" else "bisherige Analyse"
+    return RedirectResponse(f"{BASE}/?msg=" + quote(f"Analyse für neue Jobs: {label}"), status_code=303)
 
 
 @app.post("/vods", response_class=HTMLResponse)
