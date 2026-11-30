@@ -32,8 +32,8 @@ Legende: ✅ erledigt · ▶ in Arbeit · ☐ offen · ⚠ braucht Entscheidung
 Ziel: Aus einem Video entsteht `highlights.json` im Format der Spezifikation, das Total wird
 von der Anwendung berechnet, Clips werden geschnitten. Nur Sprache, Akustik wie heute
 (Lautheit). Die neue Strecke liegt hinter `pipeline.mode: engine`; Standard im Code ist
-`legacy`, ClipBox (`deploy/local/config.yaml`) läuft seit 2026-11-30 auf `engine` mit
-`llamacpp`.
+`legacy`. ClipBox lief am 2026-11-30 kurz auf `engine` mit `llamacpp` und steht nach dem
+zweiten Messlauf (siehe unten) wieder auf `legacy` mit `ollama`.
 
 | | Schritt | Dateien |
 |---|---|---|
@@ -50,8 +50,11 @@ von der Anwendung berechnet, Clips werden geschnitten. Nur Sprache, Akustik wie 
 | ✅ | Grenzen an Wortkanten, Vor-/Nachlauf aus `clips.pre_roll/post_roll` (endet an der Nachbar-Sprache; alte Polsterung `clip.pad_*` entfällt für diese Clips) | `src/semantic.py`, `src/clip.py` |
 | ✅ | Eingabe: Upload (Startseite, `PUT /api/upload`) und lokale Datei neben Twitch; ohne Chat-Signal | `src/ingest.py`, `src/web.py` |
 | ✅ | Einzelstufen: `python -m src.main stage transcribe\|analyze\|rate\|score\|cut --vod <id>`; `score` rechnet ohne Modell neu | `src/main.py` |
-| ✅ | `engine` + `llamacpp` als Standard für ClipBox (auf Ansage des Nutzers, vor dem Mehr-VOD-Messlauf) | `deploy/local/config.yaml` |
-| ☐ | Messlauf mit mehreren VODs und Urteil über die Auswahl | `docs/` |
+| ⚠ | `engine` + `llamacpp` als Standard für ClipBox: eingeschaltet und nach dem zweiten Messlauf zurückgenommen | `deploy/local/config.yaml` |
+| ☐ | Vorauswahl je Kategorie getrennt, Anzahl der Kandidaten nach Videolänge | `src/semantic.py` |
+| ☐ | Bewertung in mehreren Durchgängen statt einem Aufruf über alle Kandidaten | `src/semantic.py` |
+| ☐ | Chat- und Lautheits-Spitzen als eigene Kandidaten-Quelle; Chat-Gewicht > 0 für Twitch (Entscheidung 5) | `src/semantic.py`, `config/scoring.yaml` |
+| ☐ | Messlauf mit mehreren VODs und Urteil über die Auswahl; danach erneut über den Standard entscheiden | `docs/` |
 
 ### Erster voller Lauf (2026-11-30, VOD 3 h 1 min, alles neu berechnet)
 
@@ -82,6 +85,30 @@ Befunde zur Qualität, alle offen:
   weil jeder Sprachblock ein eigener Aufruf ist. Für 3 Stunden sind das 13 Minuten.
 - **Fensterweise Scores unbrauchbar als Rangfolge.** Bestätigt: nach dem Zusammenführen
   lagen alle 40 Kandidaten zwischen 75 und 95.
+
+### Zweiter Messlauf (2026-11-30, Gaming-VOD 11 h 50 min, VOD 2943166143)
+
+1 h 20 min gesamt, 352 Fenster, 355 Modell-Aufrufe. 596 Abschnitte → 40 Kandidaten → 38
+bewertet → 8 Highlights, alle „education" (Lore, Spielmechanik, Gespräch über Star Citizen).
+
+Die alte Strecke hatte für dasselbe VOD 6 Momente gewählt (Tode, Angriffe, ein Zitat). Keiner
+davon ist unter den 8:
+
+- drei wurden gefunden und bekamen in der Bewertung genau 70; mit dem Audio-Anteil liegt das
+  Total knapp unter dem Mindest-Score;
+- drei wurden im Fenster erkannt (60 bis 75), kamen aber nicht unter die 40 Kandidaten.
+
+Ursachen:
+
+- **Die Vorauswahl sortiert nach Fenster-Scores**, obwohl diese nicht vergleichbar sind. Von
+  596 Abschnitten waren 298 Erklärung, 167 Humor, 131 Spannung; unter den 40 Kandidaten
+  32 Erklärung, 5 Spannung, 3 Humor.
+- **Die Grenze von 40 Kandidaten ist fest**, unabhängig von der Videolänge.
+- **Die Bewertung trennt nicht:** 25 von 38 Kandidaten bekamen genau 70, Humor steht fast
+  überall auf 30.
+- **Spiel-Momente tragen über Reaktion und Bild**, nicht über den Satzinhalt. Die alte
+  Strecke nutzt dafür Chat, Lautheit und Bild; die neue hat nur den Text und einen gedeckelten
+  Lautheits-Anteil.
 
 ## Phase 3: Akustische Analyse
 
