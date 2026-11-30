@@ -34,7 +34,8 @@ Einzelheiten:
   1,66 GB (gemessen).
 - **Qwen3-VL-4B:** Es gibt keinen Q4_K_M-Projektor, nur Q8_0 und F16. Dateinamen ohne
   Bindestrich (`Qwen3VL-…`). In llama.cpp seit PR #16780 unterstützt; die Doku führt
-  Multimodal weiter als experimentell (Quelle). Noch nicht auf der Box ausgeführt.
+  Multimodal weiter als experimentell (Quelle). Gemessen: läuft über `llama-server` mit
+  Projektor, ein 768 px breites Bild kostet 376 Prompt-Token, 66 Tok/s, 4,4 GiB VRAM.
 - **Qwen3-14B:** nativer Kontext 32 768 Token. Zur Qualität auf Deutsch macht die
   Modellkarte keine Aussage („100+ Sprachen"); siehe Messung in Abschnitt 2.
 - **openSMILE:** audEERING Research License. Erlaubt ist nicht-kommerzielle Nutzung
@@ -68,9 +69,13 @@ erzwungen, deutsches Transkriptfenster von 180 s (1 247 Prompt-Token).
   („usually due to missing support").
 - `--reasoning-budget 0` plus `chat_template_kwargs: {"enable_thinking": false}` schaltet
   das Denken ab; keine Antwort enthielt Reasoning (gemessen).
-- Modelle zur Laufzeit laden und entladen kann `llama-server` selbst (Router-Modus,
-  `--models-max 1`, `POST /models/unload`); ein Zusatzwerkzeug ist nicht nötig (Quelle,
-  noch nicht gemessen).
+- Modelle zur Laufzeit laden und entladen kann `llama-server` selbst (Router-Modus mit
+  `--models-preset`, `--models-max 1`). Gemessen: Laden beim ersten Aufruf (4 s, Datei im
+  Seitencache), automatischer Tausch 14B ↔ VL-4B (immer nur ein Modell geladen),
+  `POST /models/unload` gibt den VRAM vollständig frei, gleicher Seed liefert dieselbe
+  Antwort. Ein Zusatzwerkzeug ist nicht nötig.
+- Ein zweites Preset derselben Gewichte mit 32 768 Kontext und KV-Cache in `q8_0` dient dem
+  Refine-Lauf (alle Kandidaten nebeneinander, rund 25 000 Token).
 - Die llama.cpp-Doku sagt: GPU-Images werden gebaut, aber von der CI nicht getestet (Quelle).
 
 **Empfehlung:** llama.cpp mit Vulkan. Schnellste Ausgabe, kleinstes Image, kürzeste
@@ -99,6 +104,15 @@ Folgen für Phase 2:
 ClipBox nutzt für Refine bisher `gpt-oss:20b`, weil es am 2026-11-02 dieselben 30 Kandidaten
 klar besser beurteilte als Qwen3-14B. Die Spezifikation verlangt Qwen3-14B. Das Modell je
 Rolle bleibt konfigurierbar; der Vergleich gehört in die Auswertung (Phase 6).
+
+### Voller Lauf der bestehenden Pipeline
+
+Gemessen am 2026-11-30: ein VOD von 11 h 50 min (Transkript aus dem Cache), Provider
+`llamacpp`, sonst unveränderte ClipBox-Pipeline. 84 Modellaufrufe (75 Analyse, 8 Bild,
+1 Refine), 377 000 Token Eingabe, 30 800 Ausgabe, im Mittel 60,5 Tok/s, 12 min 40 s
+Gesamtzeit, kein Fehler. Auswahl: 4 Highlights; mit Ollama und `gpt-oss:20b` als
+Refine-Modell waren es 6, zwei davon dieselben Stellen. Welche Auswahl besser ist, ist nicht
+bewertet.
 
 ## 3. Transkription: whisper.cpp (Vulkan)
 
@@ -172,8 +186,7 @@ Quelle 1080p60 → 1080×1920.
 
 ## 6. Nicht geprüft
 
-- Qwen3-VL-4B über llama.cpp mit Projektor (Phase 5).
-- Router-Modus von `llama-server` mit Laden und Entladen.
+- Die Qualität von Qwen3-VL-4B gegenüber dem bisher genutzten 8B-Modell (Phase 5).
 - Speaker Diarization. pyannote-Pipelines sind zugangsbeschränkt (Hugging-Face-Konto und
   Token), sherpa-onnx läuft ohne Token, die Lizenzen seiner Sprecher-Modelle sind unklar.
 - Ein vollständiger VOD-Lauf mit der neuen Strecke. Alle Zahlen stammen aus Einzelmessungen

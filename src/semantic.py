@@ -67,6 +67,7 @@ def settings(cfg: dict | None) -> dict:
         "min_len": float(c.get("min_duration_seconds", 15)),
         "max_len": float(c.get("max_duration_seconds", 180)),
         "minimum_score": float(c.get("minimum_score", 70)),
+        "max_count": int(c.get("max_count", 0) or 0),
     }
 
 
@@ -136,7 +137,14 @@ def _rate_system(s: dict) -> str:
         f"Dauer {s['min_len']:.0f} bis {s['max_len']:.0f} Sekunden; lieber vollständig als kurz. "
         "Verwende nur Zeitstempel aus dem gezeigten Transkript.\n"
         "title: kurz und konkret. description: ein Satz, was passiert. reason: ein Satz, warum es trägt. "
-        "Alles in der Sprache des Transkripts. Erfinde nichts.\n" + _SCALE
+        "Alles in der Sprache des Transkripts. Erfinde nichts.\n" + _SCALE +
+        # Measured 2026-11-30: without this the model gave 80 or 90 to 31 of 34 candidates.
+        "Vergleiche streng. Gewöhnlicher Stream-Inhalt (nette Unterhaltung, solide Erklärung ohne Aha-Moment) "
+        "liegt bei 40 bis 60. Werte ab 70 sind die Ausnahme: höchstens etwa jeder dritte Kandidat. "
+        "Werte ab 85 nur für die ein bis drei besten Stellen des ganzen Videos. "
+        "Vergib unterschiedliche Werte, keine Zehnerschritte aus Gewohnheit: zwei Kandidaten sind fast nie "
+        "genau gleich gut. Spielfiguren, Zwischensequenzen oder eingespielte Videos, die im Transkript wie "
+        "Sprache aussehen, sind kein Gesprächsinhalt: niedrig bewerten.\n"
     )
 
 
@@ -343,7 +351,7 @@ def assemble(cands: list[Candidate], segments: list[TranscriptSegment], cfg: dic
             chat=round(100.0 * max_in(chat, c.start, c.end), 1) if chat else None,
             title=c.title, description=c.description, reason=c.reason, transcript=text,
             weights=weights, visual_never_lowers=bool(sc.get("visual_never_lowers", False))))
-    return scoring.select(out, minimum_score=s["minimum_score"],
+    return scoring.select(out, minimum_score=s["minimum_score"], max_count=s["max_count"],
                           min_confidence=float(sc.get("min_confidence", 0)),
                           min_standalone=float(sc.get("min_standalone_context", 0)))
 
@@ -382,6 +390,7 @@ def run(segments: list[TranscriptSegment], cfg: dict, work: Path, *, audio: Sign
     (work / "semantic_candidates.json").write_text(
         json.dumps({"merged": [c.model_dump() for c in cands], "rated": [c.model_dump() for c in rated]},
                    ensure_ascii=False, indent=2), encoding="utf-8")
+    llm.unload(cfg, "refine")         # leave the GPU empty for whatever runs next
     highlights = assemble(rated, segments, cfg, audio=audio, chat=chat)
     save(highlights, work / "highlights.json")
     return highlights

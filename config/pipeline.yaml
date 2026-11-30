@@ -27,6 +27,10 @@ clips:
   pre_roll_seconds: 2
   post_roll_seconds: 3
   minimum_score: 70
+  # Not in the specification: keep only the best N per video (0 = no limit).
+  # Measured: the model rates most candidates 80 or 90, so the minimum score alone
+  # let 31 of 34 through on a 3-hour stream.
+  max_count: 12
 
 transcription:
   # Silero VAD in the app; each speech block goes to whisper on its own. Not the

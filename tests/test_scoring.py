@@ -90,3 +90,11 @@ def test_select_applies_thresholds_and_renumbers_by_total():
     out = select(hs, minimum_score=70, min_confidence=50)
     assert [h.title for h in out] == ["t2", "t3"]
     assert [h.id for h in out] == ["highlight_0001", "highlight_0002"]
+
+
+def test_select_max_count_and_tie_break_by_standalone_then_confidence():
+    hs = [_h(1, 80, standalone_context=60), _h(2, 80, standalone_context=90), _h(3, 80, standalone_context=90, confidence=95),
+          _h(4, 75)]
+    out = select(hs, minimum_score=70, max_count=3)
+    assert [h.title for h in out] == ["t3", "t2", "t1"]
+    assert len(select(hs, minimum_score=70, max_count=0)) == 4

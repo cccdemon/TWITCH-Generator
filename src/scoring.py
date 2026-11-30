@@ -150,11 +150,16 @@ def build_highlight(
     )
 
 
-def select(highlights: list[Highlight], *, minimum_score: float = 70.0,
-           min_confidence: float = 0.0, min_standalone: float = 0.0) -> list[Highlight]:
-    """Highlights that pass the thresholds, best first, ids renumbered in that order."""
+def select(highlights: list[Highlight], *, minimum_score: float = 70.0, min_confidence: float = 0.0,
+           min_standalone: float = 0.0, max_count: int | None = None) -> list[Highlight]:
+    """Highlights that pass the thresholds, best first, ids renumbered in that order.
+
+    Equal totals are ordered by standalone context, then confidence, then time.
+    max_count keeps only the best N (None or 0 = no limit)."""
     kept = [h for h in highlights
             if h.scores.total >= minimum_score and h.scores.confidence >= min_confidence
             and h.scores.standalone_context >= min_standalone]
-    kept.sort(key=lambda h: (-h.scores.total, h.start_ms))
+    kept.sort(key=lambda h: (-h.scores.total, -h.scores.standalone_context, -h.scores.confidence, h.start_ms))
+    if max_count:
+        kept = kept[:max_count]
     return [h.model_copy(update={"id": f"highlight_{i:04d}"}) for i, h in enumerate(kept, 1)]
