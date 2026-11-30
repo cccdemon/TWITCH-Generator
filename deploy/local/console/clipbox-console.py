@@ -213,7 +213,7 @@ class Sampler:
                 g["busy"] = (_int(dev / "gpu_busy_percent") or 0) / 100
                 used, total = _int(dev / "mem_info_vram_used"), _int(dev / "mem_info_vram_total")
                 if total:
-                    g["vram_used"], g["vram_total"] = (used or 0) / 1e9, total / 1e9
+                    g["vram_used"], g["vram_total"] = (used or 0) / 2**30, total / 2**30   # GiB: a "16 GB" card
                 for hw in dev.glob("hwmon/hwmon*"):
                     for n in (1, 2, 3):
                         t = _int(hw / f"temp{n}_input")
@@ -343,7 +343,10 @@ def _vod_id(j: dict) -> str:
 def _title(j: dict) -> str:
     vid = _vod_id(j)
     info = _json(DATA / vid / "info.json") if vid else None
-    return ((info or {}).get("title") or (f"VOD {vid}" if vid else str(j.get("title", ""))))
+    title = (info or {}).get("title") or (f"VOD {vid}" if vid else str(j.get("title", "")))
+    # One line, only what the console font can draw: stream titles carry line breaks,
+    # emoji and zero-width characters that would tear the frame.
+    return " ".join("".join(c for c in title if c == " " or (c.isprintable() and ord(c) < 0x2000)).split())
 
 
 def job_state() -> dict:
@@ -423,7 +426,7 @@ def p_llm(s: Sampler, w: int) -> list[str]:
     elif not models:
         model = f"{DIM}kein Modell im Speicher (lädt bei Bedarf){R}"
     else:
-        model = "  ".join(f"{W}{x.get('name', '?')}{R} {DIM}{x.get('size_vram', 0) / 1e9:.1f} GB VRAM{R}" for x in models)
+        model = "  ".join(f"{W}{x.get('name', '?')}{R} {DIM}{x.get('size_vram', 0) / 2**30:.1f} GB VRAM{R}" for x in models)
     last = llm.get("last") or {}
     live = job.get("running")
     tag = "" if live else f" {DIM}· alt{R}"
