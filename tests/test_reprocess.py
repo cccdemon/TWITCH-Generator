@@ -104,8 +104,31 @@ def test_pages_offer_the_button(client, data):
     assert "/vods/4711/reprocess" in client.get("/").text
 
 
-def test_highlight_view_ignores_a_reused_id(data):
-    from src import web
-    hmap = {"highlight_0001": {"id": "highlight_0001", "start_ms": 500000, "scores": {"total": 80}}}
-    assert web._highlight_view({"start": 100.0, "hints": "highlight=highlight_0001"}, hmap) is None
-    assert web._highlight_view({"start": 500.0, "hints": "highlight=highlight_0001"}, hmap)["total"] == 80
+def test_highlights_of_an_earlier_run_keep_their_details(data):
+    """Two engine runs on one video: both number from highlight_0001, both stay readable."""
+    from src import semantic, web
+    from src.models import TranscriptSegment
+    work = data / "4711"
+    work.mkdir()
+    segs = [TranscriptSegment(start=i * 10.0, end=i * 10.0 + 8, text=f"Satz {i}.") for i in range(60)]
+
+    def run(start, humor, title):
+        c = semantic.Candidate(start=start, end=start + 38, humor=humor, education=10, excitement=20,
+                               confidence=80, standalone_context=80, title=title, reason=f"Grund {title}")
+        hs = semantic.assemble([c], segs, {}, audio=[])
+        semantic.save(hs, work / "highlights.json")
+        return semantic.to_moments(hs)[0].to_dict()
+
+    first = run(100, 90, "erster Lauf")
+    (work / semantic.ARCHIVE).unlink()             # as written by a version without the archive
+    second = run(300, 75, "zweiter Lauf")
+    assert first["hints"] == second["hints"] == "highlight=highlight_0001"         # same id, different passages
+    assert len(json.loads((work / "highlights.json").read_text(encoding="utf-8"))) == 1   # the file is the last run
+    hmap = web._highlights_map("4711")
+    assert web._highlight_view(first, hmap)["reason"] == "Grund erster Lauf"
+    assert web._highlight_view(first, hmap)["total"] == 90
+    assert web._highlight_view(second, hmap)["total"] == 75
+    # the same passage rated again: the newer rating wins
+    again = run(100, 82, "erster Lauf, neu bewertet")
+    assert web._highlight_view(again, web._highlights_map("4711"))["total"] == 82
+    assert web._highlight_view({"start": 100.0, "hints": "origin=text"}, hmap) is None   # legacy moment

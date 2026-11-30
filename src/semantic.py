@@ -418,9 +418,31 @@ def to_moments(highlights: list[scoring.Highlight]) -> list[Moment]:
     return out
 
 
+ARCHIVE = "highlights_archive.json"
+
+
 def save(highlights: list[scoring.Highlight], path: Path) -> None:
-    path.write_text(json.dumps([h.model_dump() for h in highlights], ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    """Write highlights.json (this run, in the specification's format) and add the run to
+    the archive next to it. The archive keeps the highlights of every run, keyed by start
+    in milliseconds, so a clip of an earlier run keeps its scores and reason when the
+    video is processed again (ids are only unique within one run)."""
+    rows = [h.model_dump() for h in highlights]
+    apath = path.with_name(ARCHIVE)
+    try:
+        archive = json.loads(apath.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        archive = {}
+    if not isinstance(archive, dict):
+        archive = {}
+    try:        # a highlights.json written before the archive existed: take its run along
+        for row in json.loads(path.read_text(encoding="utf-8")):
+            archive.setdefault(str(row["start_ms"]), row)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    for row in rows:
+        archive[str(row["start_ms"])] = row
+    apath.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def run(segments: list[TranscriptSegment], cfg: dict, work: Path, *, audio: Signal | None = None,

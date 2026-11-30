@@ -42,7 +42,7 @@ from .jobs import manager
 from .models import TranscriptSegment
 
 # What to keep when "freeing" a VOD (delete the heavy source, keep the output).
-_FREE_KEEP = {"clips", "moments.json", "highlights.json", "cost.json", "info.json",
+_FREE_KEEP = {"clips", "moments.json", "highlights.json", "highlights_archive.json", "cost.json", "info.json",
               # small files the posting panel still needs (signals, snapping, AI tags, post state)
               "posts.json", "transcript.json", "audio.json", "chat.json", "facecam.json"}
 from .settings_store import (
@@ -205,21 +205,31 @@ CAT_LABELS = {"funny": "Humor", "interesting": "Wissen", "exciting": "Spannung",
               "emotional": "Emotion", "skillful": "Können"}
 
 
-def _highlights_map(vod_id: str) -> dict[str, dict]:
-    """highlight id -> entry of highlights.json (highlight engine runs only)."""
+def _highlights_map(vod_id: str) -> dict[int, dict]:
+    """start in ms -> highlight, over every engine run of this video (archive), the latest
+    run winning. Not keyed by id: ids are renumbered per run."""
+    vdir = data_dir() / vod_id
+    out: dict[int, dict] = {}
     try:
-        rows = json.loads((data_dir() / vod_id / "highlights.json").read_text(encoding="utf-8"))
-        return {h["id"]: h for h in rows}
+        arch = json.loads((vdir / "highlights_archive.json").read_text(encoding="utf-8"))
+        out.update({int(h["start_ms"]): h for h in arch.values()})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    try:
+        rows = json.loads((vdir / "highlights.json").read_text(encoding="utf-8"))
+        out.update({int(h["start_ms"]): h for h in rows})
     except (OSError, ValueError, KeyError, TypeError):
-        return {}
+        pass
+    return out
 
 
-def _highlight_view(m: dict, hmap: dict[str, dict]) -> dict | None:
+def _highlight_view(m: dict, hmap: dict[int, dict]) -> dict | None:
     """What the clips page shows of a moment's highlight: scores 0..100 and the reason."""
     hint = str(m.get("hints") or "")
-    h = hmap.get(hint.split("=", 1)[1]) if hint.startswith("highlight=") else None
-    # ids are renumbered per run: after processing again the same id can be another passage
-    if not h or abs(float(h.get("start_ms", -1)) / 1000 - float(m.get("start", -2))) > 0.01:
+    if not hint.startswith("highlight="):
+        return None
+    h = hmap.get(int(round(float(m.get("start", -1)) * 1000)))
+    if not h:
         return None
     s = h.get("scores") or {}
     return {"total": s.get("total"), "humor": s.get("humor"), "education": s.get("education"),
