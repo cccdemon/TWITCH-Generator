@@ -8,3 +8,5 @@ __pycache__/
 *.ts
 .venv/
 venv/
+models/
+frontend/node_modules/
