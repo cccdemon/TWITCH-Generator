@@ -21,10 +21,12 @@ from . import pricing
 from . import refine as refine_stage
 from . import regions
 from . import score as score_stage
+from . import semantic as semantic_stage
 from . import timing
 from . import transcribe as transcribe_stage
 from . import twitch as twitch_stage
 from . import upload as upload_stage
+from . import vad as vad_stage
 from . import vision as vision_stage
 from .config import data_dir, load_config
 
@@ -177,59 +179,82 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
             server_url=w.get("server_url"),
             request_timeout=float(w.get("request_timeout_seconds", 3600)),
             log=log,
+            # app-side VAD: only meaningful for the whisper.cpp server (faster-whisper filters itself)
+            vad=bool((cfg.get("transcription") or {}).get("vad", False)),
+            vad_options=vad_stage.options(cfg),
         )
         log(f"  whisper: {len(segments)} segments")
         chat_sig = f_chat.result()
         audio_sig = f_audio.result()
         vision_frames = f_vision.result()
 
-    console.rule("[bold]4/7 LLM — transcript candidates")
-    mx.stage("analyze")
-    a = cfg.get("analyze", {})
-    max_clips = int(a.get("max_clips", 10))
-    factor = int(cfg.get("score", {}).get("candidate_factor", 3))
-    text_moments = analyze_stage.analyze(
-        segments,
-        model=a.get("model", "claude-sonnet-4-6"),
-        categories=a.get("categories", ["funny", "emotional", "exciting", "skillful"]),
-        max_clips=max_clips * factor,
-        min_clip_seconds=a.get("min_clip_seconds", 15),
-        max_clip_seconds=a.get("max_clip_seconds", 60),
-        meter=meter,
-        cfg=cfg,
-        log=log,
-    ) if segments else []
-    log(f"{len(text_moments)} text candidates")
+    # pipeline.mode "engine": the highlight engine's path (ARCHITECTURE.md): windowed
+    # semantic analysis, one global rating, deterministic 0..100 totals → highlights.json.
+    # Anything else keeps the fusion pipeline below.
+    if (cfg.get("pipeline") or {}).get("mode") == "engine":
+        console.rule("[bold]4/7 Semantic analysis — windows, merge, rating, scoring")
+        mx.stage("analyze")
+        highlights = semantic_stage.run(segments, cfg, work, audio=audio_sig, chat=chat_sig,
+                                        meter=meter, log=log, on_stage=mx.stage) if segments else []
+        moments = semantic_stage.to_moments(highlights)
+        score_stage.save_moments(moments, work / "moments.json")
+        meter.save(work / "cost.json")
+        log(f"[cyan]LLM cost ~${meter.usd:.4f}[/] ({meter.calls} calls, "
+            f"{meter.input_tokens} in / {meter.output_tokens} out tokens)")
+        log(f"{len(highlights)} highlights (total >= {semantic_stage.settings(cfg)['minimum_score']:.0f})")
+        for h in highlights:
+            s = h.scores
+            log(f"  [{h.start_ms / 1000:.0f}s {h.duration_seconds:.0f}s {h.primary_category} total={s.total:.1f}] {h.title}"
+                f"  (humor={s.humor:.0f} edu={s.education:.0f} exc={s.excitement:.0f} audio={s.audio} "
+                f"conf={s.confidence:.0f} alone={s.standalone_context:.0f})")
+    else:
+        console.rule("[bold]4/7 LLM — transcript candidates")
+        mx.stage("analyze")
+        a = cfg.get("analyze", {})
+        max_clips = int(a.get("max_clips", 10))
+        factor = int(cfg.get("score", {}).get("candidate_factor", 3))
+        text_moments = analyze_stage.analyze(
+            segments,
+            model=a.get("model", "claude-sonnet-4-6"),
+            categories=a.get("categories", ["funny", "emotional", "exciting", "skillful"]),
+            max_clips=max_clips * factor,
+            min_clip_seconds=a.get("min_clip_seconds", 15),
+            max_clip_seconds=a.get("max_clip_seconds", 60),
+            meter=meter,
+            cfg=cfg,
+            log=log,
+        ) if segments else []
+        log(f"{len(text_moments)} text candidates")
 
-    console.rule("[bold]5/7 Fuse + refine")
-    mx.stage("refine")
-    targeted = vcfg.get("enabled", True) and vmode == "candidates"
-    if targeted:
-        pre = score_stage.fuse(text_moments, [], audio_sig, chat_sig, cfg)
-        try:
-            vision_frames = vision_stage.run_candidates(
-                media, work, [score_stage.peak_time(m, chat_sig, audio_sig) for m in pre],
-                cfg, meter=meter, log=log)
-        except Exception as e:  # noqa: BLE001
-            log(f"[yellow]vision signal failed ({type(e).__name__}: {e}) — continuing without it")
-            vision_frames = []
-    candidates = score_stage.fuse(text_moments, vision_frames, audio_sig, chat_sig, cfg,
-                                  spawn_video=not targeted)
-    score_stage.save_moments(candidates, work / "candidates.json")
-    log(f"{len(candidates)} fused candidates")
-    moments = refine_stage.refine(candidates, segments, cfg, meter=meter, log=log)
-    score_stage.save_moments(moments, work / "moments.json")
-    meter.save(work / "cost.json")
-    log(
-        f"[cyan]LLM cost ~${meter.usd:.4f}[/] "
-        f"({meter.calls} calls, {meter.input_tokens + meter.cache_read_tokens + meter.cache_write_tokens} in / {meter.output_tokens} out tokens)"
-    )
-    log(f"{len(moments)} highlights")
-    for m in moments:
+        console.rule("[bold]5/7 Fuse + refine")
+        mx.stage("refine")
+        targeted = vcfg.get("enabled", True) and vmode == "candidates"
+        if targeted:
+            pre = score_stage.fuse(text_moments, [], audio_sig, chat_sig, cfg)
+            try:
+                vision_frames = vision_stage.run_candidates(
+                    media, work, [score_stage.peak_time(m, chat_sig, audio_sig) for m in pre],
+                    cfg, meter=meter, log=log)
+            except Exception as e:  # noqa: BLE001
+                log(f"[yellow]vision signal failed ({type(e).__name__}: {e}) — continuing without it")
+                vision_frames = []
+        candidates = score_stage.fuse(text_moments, vision_frames, audio_sig, chat_sig, cfg,
+                                      spawn_video=not targeted)
+        score_stage.save_moments(candidates, work / "candidates.json")
+        log(f"{len(candidates)} fused candidates")
+        moments = refine_stage.refine(candidates, segments, cfg, meter=meter, log=log)
+        score_stage.save_moments(moments, work / "moments.json")
+        meter.save(work / "cost.json")
         log(
-            f"  [{m.start:.0f}s {m.category} {m.score:.2f}] {m.title}"
-            f"  (c={m.chat_score:.2f} a={m.audio_score:.2f} t={m.text_score:.2f} v={m.video_score:.2f})"
+            f"[cyan]LLM cost ~${meter.usd:.4f}[/] "
+            f"({meter.calls} calls, {meter.input_tokens + meter.cache_read_tokens + meter.cache_write_tokens} in / {meter.output_tokens} out tokens)"
         )
+        log(f"{len(moments)} highlights")
+        for m in moments:
+            log(
+                f"  [{m.start:.0f}s {m.category} {m.score:.2f}] {m.title}"
+                f"  (c={m.chat_score:.2f} a={m.audio_score:.2f} t={m.text_score:.2f} v={m.video_score:.2f})"
+            )
     if not moments:
         log("[red]no highlights found — aborting")
         _finish(work, t0, vod_seconds, meter)

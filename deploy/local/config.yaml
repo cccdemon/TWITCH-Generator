@@ -1,6 +1,6 @@
 # ClipBox local config: TWITCH-Generator on the home PC, zero cloud tokens.
 # Copy of the main config.yaml with these deviations:
-#   llm.provider: ollama, whisper.backend: whispercpp-server, whisper.model large-v3-turbo,
+#   llm.provider: ollama, whisper.backend: whispercpp-server, whisper.model large-v3-q8_0,
 #   vision.concurrency: 1, vision.interval_seconds: 15 (6-hour budget; see docs/spike-results.md).
 # Env vars hold secrets (deploy/local/.env); this holds tunables.
 
@@ -33,7 +33,7 @@ llm:
 whisper:
   backend: whispercpp-server       # GPU via the whisper container (Vulkan)
   server_url: http://whisper:8080
-  model: "large-v3-turbo"          # informational; the file is chosen by WHISPER_MODEL in .env
+  model: "large-v3-q8_0"           # informational; the file is chosen by WHISPER_MODEL in .env
   language: de                     # null = autodetect; copied to WHISPER_LANG by bootstrap
   chunk_seconds: 1800              # 30-min chunks, one request each
   request_timeout_seconds: 3600

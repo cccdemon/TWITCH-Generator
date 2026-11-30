@@ -118,12 +118,14 @@ services:
       - "${RENDER_GID:?set by bootstrap.sh}"
       - "${VIDEO_GID:?set by bootstrap.sh}"
     environment:
-      WHISPER_MODEL: "${WHISPER_MODEL:-large-v3-turbo}"
+      WHISPER_MODEL: "${WHISPER_MODEL:-large-v3-q8_0}"
       WHISPER_LANG: "${WHISPER_LANG:-de}"
       WHISPER_THREADS: "${WHISPER_THREADS:-6}"
       WHISPER_EXTRA_ARGS: "${WHISPER_EXTRA_ARGS:--fa}"
     volumes:
-      - whisper-models:/models
+      # shared with llama and scripts/download-models.sh; writable because the
+      # entrypoint downloads or builds the model on first start
+      - ../../models:/models
       - ./whisper-entrypoint.sh:/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     healthcheck:
@@ -132,7 +134,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 40
-      start_period: 900s   # first start downloads the ~1.6 GB model
+      start_period: 900s   # first start downloads the 3.1 GB model and builds the Q8_0 file
 
   # Optional portal: https://<BOX_DOMAIN>/ with a real certificate (Cloudflare
   # DNS-01), / = portal page, /vod/ = app, /system/ = Cockpit. Off unless
@@ -160,6 +162,5 @@ services:
 
 volumes:
   ollama:
-  whisper-models:
   caddy-data:
   caddy-config:

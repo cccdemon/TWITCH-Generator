@@ -12,6 +12,11 @@ Two backends, selected by `whisper.backend` in config.yaml:
 Chunking is shared: audio is split up front into N-second 16 kHz mono WAVs
 (bounded RAM for faster-whisper, bounded request size for the server) and each
 chunk's offset is added back. transcript.json has the same shape either way.
+
+With `vad=True` (server backend) each chunk is first split into speech blocks by
+src/vad.py and every block is sent on its own: Whisper large-v3 loops on silence
+without VAD, and the server's own VAD breaks the word timestamps. Block offsets
+are added back, so all times stay on the VOD timeline.
 """
 from __future__ import annotations
 
@@ -23,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import metrics
+from . import metrics, vad as vad_stage
 from .models import TranscriptSegment
 
 BACKEND_FASTER = "faster-whisper"
@@ -95,6 +100,8 @@ def transcribe(
     server_url: str | None = None,
     request_timeout: float = 3600.0,
     log=print,
+    vad: bool = False,
+    vad_options: dict | None = None,
 ) -> list[TranscriptSegment]:
     """Transcribe to segments, chunk by chunk. Caches JSON to allow re-runs.
 
@@ -117,7 +124,16 @@ def transcribe(
         if not server_url:
             raise ValueError("whisper.server_url is required for backend whispercpp-server")
         log(f"  whisper: backend={backend} model={model} server={server_url}")
-        transcribe_chunk = _server_transcriber(server_url, language, request_timeout)
+        post = _server_transcriber(server_url, language, request_timeout)
+        if vad:
+            log(f"  whisper: VAD on, one request per speech block ({vad_options or vad_stage.DEFAULTS})")
+
+            def transcribe_chunk(chunk: Path) -> list[tuple]:
+                return _transcribe_blocks(chunk, post, vad_options or vad_stage.DEFAULTS)
+        else:
+            def transcribe_chunk(chunk: Path) -> list[tuple]:
+                with chunk.open("rb") as fh:
+                    return post(chunk.name, fh)
     else:
         log(f"  whisper: backend={backend} model={model} device={device}/{compute_type}")
         from faster_whisper import WhisperModel  # lazy: heavy import, keeps module light for extract.py
@@ -176,22 +192,37 @@ def _server_transcriber(server_url: str, language: str | None, timeout: float):
 
     url = server_url.rstrip("/") + "/inference"
 
-    def run(chunk: Path) -> list[tuple[float, float, str]]:
+    def run(name: str, audio) -> list[tuple]:
+        """audio: an open binary file or the WAV as bytes."""
         fields = {
             "temperature": "0.0",
             "response_format": "verbose_json",
         }
         if language:
             fields["language"] = str(language)
-        with chunk.open("rb") as fh:
-            with httpx.Client(timeout=httpx.Timeout(timeout, connect=30.0)) as client:
-                resp = client.post(url, data=fields,
-                                   files={"file": (chunk.name, fh, "audio/wav")})
+        with httpx.Client(timeout=httpx.Timeout(timeout, connect=30.0)) as client:
+            resp = client.post(url, data=fields, files={"file": (name, audio, "audio/wav")})
         if resp.status_code != 200:
             raise RuntimeError(f"whisper-server {resp.status_code}: {resp.text[:300]}")
         return parse_server_response(resp.text)
 
     return run
+
+
+def _transcribe_blocks(chunk: Path, post, opts: dict) -> list[tuple]:
+    """Speech blocks of one chunk, each transcribed on its own; times relative to the chunk."""
+    samples, blocks = vad_stage.blocks_of(chunk, opts)
+    out: list[tuple] = []
+    for start, end in blocks:
+        for seg in post(f"{chunk.stem}_{start:.0f}.wav", vad_stage.wav_bytes(samples, start, end)):
+            s, e, text = seg[0], seg[1], seg[2]
+            words = seg[3] if len(seg) > 3 else None
+            # a block is cut exactly at its bounds; nothing may point outside of it
+            s, e = min(max(s, 0.0), end - start), min(max(e, 0.0), end - start)
+            if words:
+                words = [[min(ws, end - start) + start, min(we, end - start) + start, w] for ws, we, w in words]
+            out.append((s + start, e + start, text, words))
+    return out
 
 
 def _words(seg: dict) -> list[list] | None:

@@ -128,7 +128,7 @@ Netzwerkeinstellungen → DNS-Rebind-Schutz, Namen eintragen).
 3. Alte Modelle löschen: `dc exec ollama ollama rm <modell>`.
 
 Whisper-Modell: `WHISPER_MODEL` in `.env` (z. B. `small`, `medium`, `large-v3-turbo`), dann `dc up -d whisper`.
-Der Entrypoint lädt die Datei beim Start nach `/models` (Volume `whisper-models`).
+Der Entrypoint lädt die Datei beim Start nach `/models` (Ordner `models/` im Repo) und baut `large-v3-q8_0` selbst aus `large-v3`, weil es diese Quantisierung nicht fertig gibt. Large V3 braucht VAD (`transcription.vad: true`, Standard): ohne halluziniert es in Stille.
 
 ### Speicher freigeben (256-GB-Platte)
 

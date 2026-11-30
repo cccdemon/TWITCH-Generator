@@ -1,6 +1,11 @@
 # Pipeline settings of the highlight engine. Defaults of the specification unless noted.
 # Laid over config.yaml / deploy/local/config.yaml by load_config(); the keys here do not
 # exist in those files, so the cloud deployment is not affected.
+pipeline:
+  # legacy = the fusion pipeline (chat/audio/text/video, moments.json only)
+  # engine = windowed semantic analysis + deterministic 0..100 scoring → highlights.json
+  mode: legacy
+
 semantic_analysis:
   window_seconds: 180
   overlap_seconds: 60
@@ -12,6 +17,8 @@ semantic_analysis:
   # clips.min_duration_seconds.
   max_candidates_per_window: 3
   max_tokens: 1200
+  max_candidates: 40         # strongest merged candidates that go into the rating call
+  context_pad_seconds: 15    # transcript shown around each candidate in the rating call
 
 clips:
   min_duration_seconds: 15
