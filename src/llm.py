@@ -30,8 +30,8 @@ Config (all optional; defaults reproduce prod):
       timeout_seconds: 600
     llamacpp:
       base_url: http://llama:8080
-      models: {text: qwen3-14b, vision: qwen3-vl-4b}   # analyze / refine may override text
-      ctx: {text: 16384, vision: 8192}                 # must match models.ini (ctx-size)
+      models: {text: qwen3-14b, refine: qwen3-14b-refine, vision: qwen3-vl-4b}
+      ctx: {text: 16384, refine: 32768, vision: 8192}   # must match models.ini (ctx-size)
       temperature: 0.1
       seed: 42
 """
@@ -64,8 +64,9 @@ _OLLAMA_DEFAULTS = {
 }
 _LLAMACPP_DEFAULTS = {
     "base_url": "http://llama:8080",
-    "models": {"text": "qwen3-14b", "vision": "qwen3-vl-4b"},
-    "ctx": {"text": 16384, "vision": 8192},
+    # refine sees all candidates at once and needs the larger context preset
+    "models": {"text": "qwen3-14b", "refine": "qwen3-14b-refine", "vision": "qwen3-vl-4b"},
+    "ctx": {"text": 16384, "refine": 32768, "vision": 8192},
     "temperature": 0.1,
     "seed": 42,                     # same input, same answer: a run can be repeated
     "timeout_seconds": 600,
@@ -350,7 +351,7 @@ def _llamacpp(*, role: str, system: str | None, content: list[Part], schema: dic
 
     o = llamacpp_cfg(cfg)
     model = _llamacpp_model(o, role)
-    ctx = int(o["ctx"]["vision" if role == "vision" else "text"])
+    ctx = int(o["ctx"].get(role) or o["ctx"]["text"])
     timeout = float(o.get("timeout_seconds") or 600)
     url = str(o["base_url"]).rstrip("/") + "/v1/chat/completions"
 
@@ -463,8 +464,8 @@ def loaded_models(cfg: dict | None) -> list[dict] | None:
     for m in rows:
         st = m.get("status")
         if (st.get("value") if isinstance(st, dict) else st) == "loaded":
-            role = "vision" if m.get("id") == o["models"]["vision"] else "text"
-            out.append({"name": m.get("id"), "context": int(o["ctx"][role])})
+            role = next((r for r, name in o["models"].items() if name == m.get("id")), "text")
+            out.append({"name": m.get("id"), "context": int(o["ctx"].get(role) or o["ctx"]["text"])})
     return out
 
 
