@@ -104,6 +104,12 @@
   <span id="progress" class="badge" style="display:none">⏳ in progress — clips appear as they render</span>
   <span style="flex:1"></span>
   <span id="phone" class="badge" title="Handy-Dienst (clip-poster)">📱 …</span>
+  <form method="post" action="{{ base }}/vods/{{ vod }}/reprocess" style="margin:0;display:flex;gap:4px" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
+          <select name="mode" title="Analyse für diesen Lauf" style="width:auto;padding:6px 8px">
+            <option value="legacy">bisherige Analyse</option>
+            <option value="engine">Highlight Engine</option>
+          </select>
+          <button type="submit">↻ Neu verarbeiten</button></form>
   <a href="{{ base }}/edit/{{ vod }}"><button type="button">✂ Editor</button></a>
   <a href="{{ base }}/facecam/{{ vod }}"><button type="button" title="Facecam- und Content-Rahmen für dieses VOD festlegen">Bildbereiche</button></a>
   {% if src_mb %}

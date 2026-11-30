@@ -218,7 +218,8 @@ def _highlight_view(m: dict, hmap: dict[str, dict]) -> dict | None:
     """What the clips page shows of a moment's highlight: scores 0..100 and the reason."""
     hint = str(m.get("hints") or "")
     h = hmap.get(hint.split("=", 1)[1]) if hint.startswith("highlight=") else None
-    if not h:
+    # ids are renumbered per run: after processing again the same id can be another passage
+    if not h or abs(float(h.get("start_ms", -1)) / 1000 - float(m.get("start", -2))) > 0.01:
         return None
     s = h.get("scores") or {}
     return {"total": s.get("total"), "humor": s.get("humor"), "education": s.get("education"),
@@ -535,6 +536,23 @@ async def upload_video(request: Request, name: str, no_upload: bool = True,
         raise HTTPException(415, str(e)) from e
     job = manager.submit(vid, no_upload=no_upload, title=Path(name).stem)
     return JSONResponse({"ok": True, "vod_id": vid, "job": job.id})
+
+
+@app.post("/vods/{vod_id}/reprocess")
+def reprocess_vod(vod_id: str, mode: str = Form(""), _: str = Depends(current_user)) -> RedirectResponse:
+    """Run the pipeline on a video again, optionally on the other analysis path. Cached
+    stages (download, transcript, signals) are reused; existing clips stay, new ones are added."""
+    if not (_SAFE_NAME.match(vod_id) and (data_dir() / vod_id).is_dir()):
+        raise HTTPException(404, "no such vod")
+    if mode not in ("", "legacy", "engine"):
+        raise HTTPException(400, "mode must be legacy or engine")
+    if vod_id in _busy_vod_ids():
+        raise HTTPException(409, "Für dieses Video läuft oder wartet schon ein Job.")
+    if ingest.is_id(vod_id) and not ingest.media_path(data_dir() / vod_id).exists():
+        raise HTTPException(409, "Die Videodatei wurde freigegeben. Bitte neu hochladen.")
+    manager.submit(vod_id, no_upload=True, title=_vod_label(vod_id) or vod_id, mode=mode)
+    label = {"engine": "Highlight Engine", "legacy": "bisherige Analyse"}.get(mode, "eingestellte Analyse")
+    return RedirectResponse(f"{BASE}/?msg=" + quote(f"Neu verarbeiten gestartet ({label})"), status_code=303)
 
 
 @app.post("/jobs/{job_id}/cancel")

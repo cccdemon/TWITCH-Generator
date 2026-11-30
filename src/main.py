@@ -108,6 +108,44 @@ def _cut_raw(media: Path, work: Path, moments: list, cfg: dict, log, on_done=Non
         log(f"  raw piece {clip_stage.clip_name(m)} {info_raw['start']:.1f}-{info_raw['end']:.1f} s")
 
 
+def _with_kept(work: Path, moments: list) -> list:
+    """The new moments plus the earlier ones whose clip still exists.
+
+    Processing a video again (other analysis path, other settings) must not orphan the
+    clips of the run before: clips page and post panel find a clip's moment by its start
+    second in moments.json. An earlier moment at the same start second is replaced."""
+    try:
+        old = json.loads((work / "moments.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return moments
+    fields = set(Moment.__dataclass_fields__)
+    taken = {int(m.start) for m in moments}
+    kept = []
+    for raw in old if isinstance(old, list) else []:
+        try:
+            m = Moment(**{k: v for k, v in raw.items() if k in fields})
+        except TypeError:
+            continue
+        name = clip_stage.clip_name(m) + ".mp4"
+        if int(m.start) not in taken and ((work / "clips" / name).is_file() or (work / "clips" / "raw" / name).is_file()):
+            kept.append(m)
+            taken.add(int(m.start))
+    return list(moments) + kept
+
+
+def apply_mode(cfg: dict, mode: str | None) -> dict:
+    """Config with the analysis path forced for this run (`--mode`). The local model
+    servers follow the path (engine = llama.cpp, legacy = Ollama); the cloud provider stays."""
+    if mode not in ("legacy", "engine"):
+        return cfg
+    out = dict(cfg)
+    out["pipeline"] = {**(cfg.get("pipeline") or {}), "mode": mode}
+    if llm.provider(cfg) != "anthropic":
+        out["llm"] = {**(cfg.get("llm") or {}),
+                      "provider": llm.PROVIDER_LLAMACPP if mode == "engine" else llm.PROVIDER_OLLAMA}
+    return out
+
+
 STAGES = ("transcribe", "analyze", "rate", "score", "cut")
 
 
@@ -182,7 +220,7 @@ def run_stage(name: str, vod: str, cfg: dict, console: Console = console) -> int
                      for c in json.loads(cpath.read_text(encoding="utf-8")).get("rated", [])]
             highlights = semantic_stage.assemble(rated, segs, cfg, audio=audio, chat=chat)
             semantic_stage.save(highlights, work / "highlights.json")
-        score_stage.save_moments(semantic_stage.to_moments(highlights), work / "moments.json")
+        score_stage.save_moments(_with_kept(work, semantic_stage.to_moments(highlights)), work / "moments.json")
         _log_highlights(highlights, cfg, log)
         return 0
     if name == "cut":
@@ -324,7 +362,7 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
         highlights = semantic_stage.run(segments, cfg, work, audio=audio_sig, chat=chat_sig,
                                         meter=meter, log=log, on_stage=mx.stage) if segments else []
         moments = semantic_stage.to_moments(highlights)
-        score_stage.save_moments(moments, work / "moments.json")
+        score_stage.save_moments(_with_kept(work, moments), work / "moments.json")
         meter.save(work / "cost.json")
         log(f"[cyan]LLM cost ~${meter.usd:.4f}[/] ({meter.calls} calls, "
             f"{meter.input_tokens} in / {meter.output_tokens} out tokens)")
@@ -365,7 +403,7 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
         score_stage.save_moments(candidates, work / "candidates.json")
         log(f"{len(candidates)} fused candidates")
         moments = refine_stage.refine(candidates, segments, cfg, meter=meter, log=log)
-        score_stage.save_moments(moments, work / "moments.json")
+        score_stage.save_moments(_with_kept(work, moments), work / "moments.json")
         meter.save(work / "cost.json")
         log(
             f"[cyan]LLM cost ~${meter.usd:.4f}[/] "
@@ -469,6 +507,8 @@ def main(argv: list[str] | None = None) -> int:
     runp.add_argument("--vod", required=True, help="Twitch VOD url or id, or the path of a video file")
     runp.add_argument("--config", default=None)
     runp.add_argument("--no-upload", action="store_true", help="render clips, skip uploading")
+    runp.add_argument("--mode", choices=("legacy", "engine"), default=None,
+                      help="analysis path for this run (default: pipeline.mode of the config)")
 
     stagep = sub.add_parser("stage", help="one stage of the highlight engine on a video already on disk")
     stagep.add_argument("name", choices=STAGES)
@@ -494,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         from .settings_store import apply_settings
         apply_settings()
-        cfg = load_config(args.config)
+        cfg = apply_mode(load_config(args.config), args.mode)
         return run_pipeline(args.vod, cfg, no_upload=args.no_upload)
     return 2
 

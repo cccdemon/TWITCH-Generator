@@ -32,6 +32,7 @@ class Job:
     finished: str = ""
     title: str = ""
     error: str = ""
+    mode: str = ""                    # "" = analysis path of the config, else legacy | engine
     _buf: io.StringIO = field(default_factory=io.StringIO)
     # runtime-only handles (not persisted)
     _proc: object = field(default=None, repr=False, compare=False)
@@ -46,7 +47,7 @@ class Job:
         return {
             "id": self.id, "vod": self.vod, "no_upload": self.no_upload,
             "status": self.status, "created": self.created, "finished": self.finished,
-            "title": self.title, "error": self.error, "log": self.log,
+            "title": self.title, "error": self.error, "mode": self.mode, "log": self.log,
         }
 
     @classmethod
@@ -59,7 +60,7 @@ class Job:
         return cls(
             id=d["id"], vod=d.get("vod", ""), no_upload=bool(d.get("no_upload")),
             status=status, created=d.get("created", ""), finished=d.get("finished", ""),
-            title=d.get("title", ""), error=d.get("error", ""), _buf=buf,
+            title=d.get("title", ""), error=d.get("error", ""), mode=d.get("mode", ""), _buf=buf,
         )
 
 
@@ -104,12 +105,13 @@ class JobManager:
             pass
 
     # ---------------------------------------------------------- operations
-    def submit(self, vod: str, no_upload: bool, title: str = "") -> Job:
+    def submit(self, vod: str, no_upload: bool, title: str = "", mode: str = "") -> Job:
         job = Job(
             id=uuid.uuid4().hex[:8],
             vod=vod,
             no_upload=no_upload,
             title=title,
+            mode=mode if mode in ("legacy", "engine") else "",
             created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         with self._lock:
@@ -176,7 +178,7 @@ class JobManager:
         job = self._jobs.get(job_id)
         if not job:
             return None
-        return self.submit(job.vod, no_upload=job.no_upload, title=job.title)
+        return self.submit(job.vod, no_upload=job.no_upload, title=job.title, mode=job.mode)
 
     def _run(self, job: Job) -> None:
         """Run the pipeline as a separate, niced subprocess.
@@ -196,6 +198,8 @@ class JobManager:
         cmd = ["nice", "-n", "19", "python", "-u", "-m", "src.main", "run", "--vod", job.vod]
         if job.no_upload:
             cmd.append("--no-upload")
+        if job.mode:
+            cmd += ["--mode", job.mode]
         last_persist = 0.0
         try:
             proc = subprocess.Popen(

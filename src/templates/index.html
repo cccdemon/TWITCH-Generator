@@ -81,6 +81,12 @@
           <small class="muted">· {{ g.count }} clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · source {{ g.src_mb }} MB{% endif %}{% if g.label %} · id {{ g.vod }}{% endif %}</small></span>
         <a href="{{ base }}/clips/{{ g.vod }}"><button type="button" class="ghost">View</button></a>
         <a href="{{ base }}/edit/{{ g.vod }}"><button type="button" class="ghost">✂ Edit</button></a>
+        <form method="post" action="{{ base }}/vods/{{ g.vod }}/reprocess" style="margin:0;display:flex;gap:4px" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
+          <select name="mode" title="Analyse für diesen Lauf" style="width:auto;padding:6px 8px">
+            <option value="legacy">bisherige Analyse</option>
+            <option value="engine">Highlight Engine</option>
+          </select>
+          <button type="submit" class="ghost">↻ Neu verarbeiten</button></form>
         {% if g.src_mb %}
         <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" style="margin:0" onsubmit="return confirm('Delete the {{ g.src_mb }} MB source video + intermediates? Clips are kept.')">
           <button type="submit" class="ghost">Free {{ g.src_mb }} MB</button></form>
