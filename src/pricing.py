@@ -25,7 +25,7 @@ _CACHE_WRITE_MULT = 1.25     # writing to cache costs ~1.25x input
 _CACHE_READ_MULT = 0.1       # reading from cache costs ~0.1x input
 
 
-_LOCAL_PREFIX = "ollama/"     # local models (src/llm.py ollama provider) cost nothing
+_LOCAL_PREFIX = ("ollama/", "llamacpp/")   # local models (src/llm.py) cost nothing
 
 
 def _rate(model: str) -> tuple[float, float]:

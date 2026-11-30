@@ -13,6 +13,10 @@ config.yaml:
              outputs), `think: false`, temperature 0, per-role num_ctx, images as
              base64 in `message.images`. Model names come from `llm.ollama.*`;
              the Claude names in the stage sections are ignored.
+  llamacpp   — llama.cpp `llama-server` in router mode (deploy/local/llama/models.ini,
+             one model in VRAM, swapped on demand). POST {base_url}/v1/chat/completions
+             with `response_format: json_schema` (grammar-constrained), thinking off,
+             fixed seed. Model names are the preset names (`llm.llamacpp.models.*`).
 
 Config (all optional; defaults reproduce prod):
 
@@ -24,6 +28,12 @@ Config (all optional; defaults reproduce prod):
       vision_model: qwen3-vl:8b-instruct
       num_ctx: {text: 32768, vision: 32768}
       timeout_seconds: 600
+    llamacpp:
+      base_url: http://llama:8080
+      models: {text: qwen3-14b, vision: qwen3-vl-4b}   # analyze / refine may override text
+      ctx: {text: 16384, vision: 8192}                 # must match models.ini (ctx-size)
+      temperature: 0.1
+      seed: 42
 """
 from __future__ import annotations
 
@@ -40,6 +50,8 @@ from .config import env
 
 PROVIDER_ANTHROPIC = "anthropic"
 PROVIDER_OLLAMA = "ollama"
+PROVIDER_LLAMACPP = "llamacpp"
+_PROVIDERS = (PROVIDER_ANTHROPIC, PROVIDER_OLLAMA, PROVIDER_LLAMACPP)
 
 _OLLAMA_DEFAULTS = {
     "base_url": "http://ollama:11434",
@@ -49,6 +61,16 @@ _OLLAMA_DEFAULTS = {
     "vision_model": "qwen3-vl:8b-instruct",
     "num_ctx": {"text": 32768, "vision": 32768},
     "timeout_seconds": 600,
+}
+_LLAMACPP_DEFAULTS = {
+    "base_url": "http://llama:8080",
+    "models": {"text": "qwen3-14b", "vision": "qwen3-vl-4b"},
+    "ctx": {"text": 16384, "vision": 8192},
+    "temperature": 0.1,
+    "seed": 42,                     # same input, same answer: a run can be repeated
+    "timeout_seconds": 600,
+    # measured on Qwen3-VL-4B: a 768 px wide frame costs 376 prompt tokens
+    "image_tokens": 450,
 }
 _JSON_ONLY = "Return ONLY the JSON object."
 _CHARS_PER_TOKEN = 3.0          # conservative estimate for the num_ctx warning
@@ -92,9 +114,31 @@ class _Usage:
 # ------------------------------------------------------------------ config ----
 def provider(cfg: dict | None) -> str:
     p = str(((cfg or {}).get("llm") or {}).get("provider") or PROVIDER_ANTHROPIC).lower()
-    if p not in (PROVIDER_ANTHROPIC, PROVIDER_OLLAMA):
-        raise ValueError(f"llm.provider must be 'anthropic' or 'ollama', got {p!r}")
+    if p not in _PROVIDERS:
+        raise ValueError(f"llm.provider must be one of {', '.join(_PROVIDERS)}, got {p!r}")
     return p
+
+
+def is_local(cfg: dict | None) -> bool:
+    """True when the models run on this machine (no API key, no cost, one call at a time)."""
+    return provider(cfg) != PROVIDER_ANTHROPIC
+
+
+def llamacpp_cfg(cfg: dict | None) -> dict:
+    o = dict(_LLAMACPP_DEFAULTS)
+    o.update(((cfg or {}).get("llm") or {}).get("llamacpp") or {})
+    for key in ("models", "ctx"):
+        merged = dict(_LLAMACPP_DEFAULTS[key])
+        merged.update(o.get(key) or {})
+        o[key] = merged
+    return o
+
+
+def _llamacpp_model(o: dict, role: str) -> str:
+    """vision → models.vision; analyze/refine → their own entry or models.text."""
+    if role == "vision":
+        return str(o["models"]["vision"])
+    return str(o["models"].get(role) or o["models"]["text"])
 
 
 def ollama_cfg(cfg: dict | None) -> dict:
@@ -130,12 +174,14 @@ def model_for(role: str, cfg: dict | None, claude_model: str) -> str:
     """
     if provider(cfg) == PROVIDER_OLLAMA:
         return _ollama_model(ollama_cfg(cfg), role)
+    if provider(cfg) == PROVIDER_LLAMACPP:
+        return _llamacpp_model(llamacpp_cfg(cfg), role)
     return claude_model
 
 
 def vision_concurrency(cfg: dict | None, configured: int) -> int:
-    """Ollama serialises per model anyway; parallel requests only risk timeouts."""
-    return 1 if provider(cfg) == PROVIDER_OLLAMA else max(1, int(configured))
+    """Local servers answer one request at a time; parallel requests only risk timeouts."""
+    return 1 if is_local(cfg) else max(1, int(configured))
 
 
 def images_per_call(cfg: dict | None, requested: int, *, image_tokens: int = _IMAGE_TOKENS,
@@ -146,9 +192,13 @@ def images_per_call(cfg: dict | None, requested: int, *, image_tokens: int = _IM
     derived from num_ctx; the caller splits its batches accordingly.
     """
     requested = max(1, int(requested))
-    if provider(cfg) != PROVIDER_OLLAMA:
+    if provider(cfg) == PROVIDER_ANTHROPIC:
         return requested
-    num_ctx = int(ollama_cfg(cfg)["num_ctx"]["vision"])
+    if provider(cfg) == PROVIDER_LLAMACPP:
+        o = llamacpp_cfg(cfg)
+        num_ctx, image_tokens = int(o["ctx"]["vision"]), int(o["image_tokens"])
+    else:
+        num_ctx = int(ollama_cfg(cfg)["num_ctx"]["vision"])
     fit = int((num_ctx * _CTX_IMAGE_BUDGET - text_tokens) // image_tokens)
     return max(1, min(requested, fit))
 
@@ -165,6 +215,11 @@ def describe(cfg: dict | None) -> str:
                 f"refine={_ollama_model(o, 'refine')} (think={_ollama_think(o, 'refine')}) "
                 f"vision={o['vision_model']} num_ctx={o['num_ctx']['text']}/{o['num_ctx']['vision']} "
                 f"@ {o['base_url']} · whisper={backend} model={wmodel}")
+    if provider(cfg) == PROVIDER_LLAMACPP:
+        o = llamacpp_cfg(cfg)
+        return (f"llm=llamacpp analyze={_llamacpp_model(o, 'analyze')} refine={_llamacpp_model(o, 'refine')} "
+                f"vision={_llamacpp_model(o, 'vision')} ctx={o['ctx']['text']}/{o['ctx']['vision']} "
+                f"seed={o['seed']} @ {o['base_url']} · whisper={backend} model={wmodel}")
     a = cfg.get("analyze") or {}
     v = cfg.get("vision") or {}
     r = cfg.get("refine") or {}
@@ -205,6 +260,9 @@ def structured(
     if provider(cfg) == PROVIDER_OLLAMA:
         return _ollama(role=role, system=system, content=content, schema=schema,
                        cfg=cfg, meter=meter, max_tokens=max_tokens, log=log)
+    if provider(cfg) == PROVIDER_LLAMACPP:
+        return _llamacpp(role=role, system=system, content=content, schema=schema,
+                         tool_name=tool_name, cfg=cfg, meter=meter, max_tokens=max_tokens, log=log)
     if not model:
         raise ValueError("anthropic provider needs the stage's model name")
     return _anthropic(model=model, system=system, content=content, schema=schema,
@@ -266,6 +324,148 @@ def _anthropic(*, model: str, system: str | None, content: list[Part], schema: d
         if getattr(block, "type", None) == "tool_use" and isinstance(block.input, dict):
             return block.input
     return {}
+
+
+# ----------------------------------------------------------------- llamacpp ----
+def _llamacpp_messages(system: str | None, content: list[Part]) -> list[dict]:
+    parts: list[dict] = []
+    for part in content:
+        if isinstance(part, TextPart):
+            parts.append({"type": "text", "text": part.text})
+        elif isinstance(part, ImagePart):
+            parts.append({"type": "image_url",
+                          "image_url": {"url": "data:image/jpeg;base64," + _img_b64(part.path)}})
+        else:
+            raise TypeError(f"unsupported part: {type(part).__name__}")
+    user: Any = parts
+    if all(p["type"] == "text" for p in parts):
+        user = "\n".join(p["text"] for p in parts)
+    sys_text = f"{system.rstrip()} {_JSON_ONLY}" if system else _JSON_ONLY
+    return [{"role": "system", "content": sys_text}, {"role": "user", "content": user}]
+
+
+def _llamacpp(*, role: str, system: str | None, content: list[Part], schema: dict, tool_name: str,
+              cfg: dict | None, meter, max_tokens: int, log) -> dict:
+    import httpx
+
+    o = llamacpp_cfg(cfg)
+    model = _llamacpp_model(o, role)
+    ctx = int(o["ctx"]["vision" if role == "vision" else "text"])
+    timeout = float(o.get("timeout_seconds") or 600)
+    url = str(o["base_url"]).rstrip("/") + "/v1/chat/completions"
+
+    n_images = sum(isinstance(p, ImagePart) for p in content)
+    chars = len(system or "") + sum(len(p.text) for p in content if isinstance(p, TextPart))
+    est = int(chars / _CHARS_PER_TOKEN) + n_images * int(o["image_tokens"])
+    if est + max_tokens > ctx:
+        log(f"[yellow]llm: prompt ≈{est} + {max_tokens} answer tokens vs ctx {ctx} for role={role} — "
+            f"raise ctx-size of [{model}] in models.ini and llm.llamacpp.ctx")
+
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": _llamacpp_messages(system, content),
+        "temperature": float(o["temperature"]),
+        "max_tokens": int(max_tokens),
+        "chat_template_kwargs": {"enable_thinking": False},
+        "response_format": {"type": "json_schema",
+                            "json_schema": {"name": tool_name, "strict": True, "schema": schema}},
+    }
+    last_err: Exception | None = None
+    attempts = 3
+    for attempt in range(attempts):
+        # A retry with the same seed would repeat the same broken answer.
+        body["seed"] = int(o["seed"]) + attempt
+        t0 = time.time()
+        try:
+            with httpx.Client(timeout=httpx.Timeout(timeout, connect=30.0)) as client:
+                resp = client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as e:
+            resp_obj = getattr(e, "response", None)
+            said = f" — server said: {resp_obj.text[:300]}" if resp_obj is not None else ""
+            log(f"[yellow]llm: llama.cpp request failed ({type(e).__name__}: {e}){said} — attempt {attempt + 1}/{attempts}")
+            last_err = e
+            if resp_obj is not None and resp_obj.status_code in (400, 404):
+                # deterministic: unknown model, context overflow, bad schema
+                last_err = LLMError(f"{resp_obj.status_code}: {resp_obj.text[:300]}")
+                break
+            continue
+        wall = time.time() - t0
+
+        u, tm = data.get("usage") or {}, data.get("timings") or {}
+        usage = _Usage(input_tokens=int(u.get("prompt_tokens") or 0),
+                       output_tokens=int(u.get("completion_tokens") or 0))
+        if meter is not None:
+            meter.add(f"llamacpp/{model}", usage)
+        m = metrics.current()
+        if m is not None:
+            m.llm_call(model=f"llamacpp/{model}", prompt_tokens=usage.input_tokens,
+                       gen_tokens=usage.output_tokens, wall_s=wall,
+                       prefill_s=(tm.get("prompt_ms") or 0) / 1000 or None,
+                       gen_s=(tm.get("predicted_ms") or 0) / 1000 or None,
+                       usd=getattr(meter, "usd", None) if meter is not None else None)
+
+        choice = (data.get("choices") or [{}])[0]
+        text = (choice.get("message") or {}).get("content") or ""
+        if choice.get("finish_reason") == "length":
+            # The answer hit max_tokens, so the JSON is cut off. Measured: the model
+            # listed fragment after fragment until the limit.
+            last_err = LLMError(f"answer cut off at max_tokens={max_tokens}")
+            log(f"[yellow]llm: {model} answer cut off at {max_tokens} tokens — attempt {attempt + 1}/{attempts}")
+            continue
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError as e:
+            last_err = e
+            log(f"[yellow]llm: {model} returned non-JSON ({e}) — attempt {attempt + 1}/{attempts}; head={text[:120]!r}")
+            continue
+        if not isinstance(obj, dict):
+            last_err = LLMError(f"got {type(obj).__name__}, expected object")
+            continue
+        return obj
+    raise LLMError(f"llamacpp/{model}: {last_err}")
+
+
+def unload(cfg: dict | None, role: str) -> bool:
+    """Ask the local server to free the model of `role` (GPU hand-over between stages).
+    True if the server confirmed; False for the cloud provider or when the call failed."""
+    import httpx
+    try:
+        if provider(cfg) == PROVIDER_LLAMACPP:
+            o = llamacpp_cfg(cfg)
+            r = httpx.post(str(o["base_url"]).rstrip("/") + "/models/unload",
+                           json={"model": _llamacpp_model(o, role)}, timeout=30)
+            return r.status_code == 200
+        if provider(cfg) == PROVIDER_OLLAMA:
+            o = ollama_cfg(cfg)
+            r = httpx.post(str(o["base_url"]).rstrip("/") + "/api/generate",
+                           json={"model": _ollama_model(o, role), "keep_alive": 0}, timeout=30)
+            return r.status_code == 200
+    except httpx.HTTPError:
+        pass
+    return False
+
+
+def loaded_models(cfg: dict | None) -> list[dict] | None:
+    """Models llama-server holds right now: [{"name", "context"}]. None = not reachable or another provider."""
+    import httpx
+    if provider(cfg) != PROVIDER_LLAMACPP:
+        return None
+    o = llamacpp_cfg(cfg)
+    try:
+        r = httpx.get(str(o["base_url"]).rstrip("/") + "/models", timeout=1.5)
+        r.raise_for_status()
+        rows = r.json().get("data", [])
+    except (httpx.HTTPError, ValueError):
+        return None
+    out = []
+    for m in rows:
+        st = m.get("status")
+        if (st.get("value") if isinstance(st, dict) else st) == "loaded":
+            role = "vision" if m.get("id") == o["models"]["vision"] else "text"
+            out.append({"name": m.get("id"), "context": int(o["ctx"][role])})
+    return out
 
 
 # ------------------------------------------------------------------- ollama ----

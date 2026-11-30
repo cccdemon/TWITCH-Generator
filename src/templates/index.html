@@ -102,7 +102,7 @@
         {% for s in settings %}
         <div>
           <label>{{ s.label }}
-            {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider == 'ollama' %}<span class="badge" title="config.yaml llm.provider is ollama — the pipeline runs on the local model and never calls Anthropic">nicht benötigt (provider: ollama)</span>
+            {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider != 'anthropic' %}<span class="badge" title="config.yaml llm.provider is {{ llm_provider }} — the pipeline runs on the local model and never calls Anthropic">nicht benötigt (provider: {{ llm_provider }})</span>
             {% elif s.is_set %}<span class="badge set">set</span>{% else %}<span class="badge unset">empty</span>{% endif %}
           </label>
           {% if s.secret %}

@@ -84,6 +84,30 @@ services:
         done
         ollama list
 
+  # llama.cpp server (Vulkan) in router mode: the models of llama/models.ini are
+  # loaded on demand, one at a time (--models-max 1), and freed again by the app
+  # between stages. Idle it holds no VRAM. Used when llm.provider is "llamacpp".
+  # Model files: ../../models, fetched by scripts/download-models.sh.
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-vulkan
+    container_name: clipbox-llama
+    restart: unless-stopped
+    devices:
+      - /dev/dri
+    group_add:
+      - "${RENDER_GID:?set by bootstrap.sh}"
+      - "${VIDEO_GID:?set by bootstrap.sh}"
+    volumes:
+      - ../../models:/models:ro
+      - ./llama/models.ini:/presets.ini:ro
+    command: ["--models-preset", "/presets.ini", "--models-max", "1", "--host", "0.0.0.0", "--port", "8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
   whisper:
     image: ghcr.io/ggml-org/whisper.cpp:main-vulkan
     container_name: clipbox-whisper

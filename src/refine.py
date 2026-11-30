@@ -232,7 +232,7 @@ def refine(
         + _RUBRIC
         + "It is fine to return fewer clips, or none, if nothing clears 0.5."
     )
-    if llm.provider(cfg) == llm.PROVIDER_OLLAMA:
+    if llm.is_local(cfg):
         # Small local models follow the shape far more reliably with one worked example.
         system += "\n" + _FEW_SHOT
 

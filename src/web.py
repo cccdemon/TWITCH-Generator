@@ -339,7 +339,7 @@ def logout(request: Request) -> RedirectResponse:
 
 # ---------------------------------------------------------------- main views ---
 def _llm_provider() -> str:
-    """'anthropic' | 'ollama' from config.yaml; drives the API-key hint in Settings."""
+    """'anthropic' | 'ollama' | 'llamacpp' from config.yaml; drives the API-key hint in Settings."""
     try:
         from . import llm
         return llm.provider(load_config())
@@ -493,9 +493,20 @@ def api_job_log(job_id: str, _: str = Depends(current_user)) -> JSONResponse:
 
 
 def _ollama_ps(cfg: dict) -> dict | None:
-    """Loaded models on the Ollama server (name, VRAM, context) — None if unreachable/not ollama."""
+    """Loaded models on the local model server (name, VRAM, context) — None if unreachable/cloud.
+    Named after Ollama for the templates' sake; llama.cpp answers in the same shape."""
     from . import llm
     try:
+        if llm.provider(cfg) == llm.PROVIDER_LLAMACPP:
+            loaded = llm.loaded_models(cfg)
+            if loaded is None:
+                return None
+            # llama-server does not report per-model memory; the card's own counter does.
+            gpu = sysmon.read().get("gpu") or {}
+            return {"models": [{"name": m["name"], "size_gb": gpu.get("vram_used_gb"),
+                                "vram_gb": gpu.get("vram_used_gb"), "gpu_pct": 100,
+                                "context": m.get("context"), "expires_at": None} for m in loaded],
+                    "base_url": str(llm.llamacpp_cfg(cfg)["base_url"]).rstrip("/")}
         if llm.provider(cfg) != llm.PROVIDER_OLLAMA:
             return None
         base = str(llm.ollama_cfg(cfg)["base_url"]).rstrip("/")
@@ -538,6 +549,7 @@ def api_job_metrics(job_id: str, _: str = Depends(current_user)) -> JSONResponse
         if job.status == "running":
             out["ollama"] = _ollama_ps(cfg)
         out["provider"] = (cfg.get("llm") or {}).get("provider", "anthropic")
+        out["local"] = out["provider"] != "anthropic"
     out["system"] = sysmon.read()
     return JSONResponse(out)
 

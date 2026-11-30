@@ -94,15 +94,15 @@ function renderMetrics(d) {
   const l = m.llm || {};
   $('m-llm').textContent = `${l.calls || 0} calls`;
   $('m-llm-sub').textContent = `${fmtK(l.input_tokens || 0)} in · ${fmtK(l.output_tokens || 0)} out` +
-    (l.last ? ` · last: ${l.last.model.replace('ollama/','')} ${l.last.prompt_tokens}→${l.last.gen_tokens} tok, ${l.last.wall_s}s` : '');
+    (l.last ? ` · last: ${l.last.model.replace(/^(ollama|llamacpp)\//,'')} ${l.last.prompt_tokens}→${l.last.gen_tokens} tok, ${l.last.wall_s}s` : '');
   // speed
   const last = l.last;
   if (last && last.gen_tok_s != null) {
     const v = last.gen_tok_s;
-    const cls = d.provider === 'ollama' ? (v >= 15 ? 'ok' : v >= 6 ? 'warn' : 'bad') : '';
+    const cls = d.local ? (v >= 15 ? 'ok' : v >= 6 ? 'warn' : 'bad') : '';
     $('m-toks').innerHTML = `<span class="${cls}">${v} tok/s</span>`;
     $('m-toks-sub').textContent = `avg ${l.gen_tok_s_avg ?? '–'} tok/s gen` + (last.prefill_tok_s ? ` · prefill ${last.prefill_tok_s} tok/s` : '') +
-      (d.provider === 'ollama' ? ' · GPU ref ≥ 20, CPU ≈ 3' : '');
+      (d.local ? ' · GPU ref ≥ 20, CPU ≈ 3' : '');
   } else { $('m-toks').textContent = '–'; $('m-toks-sub').textContent = 'no model call yet'; }
   // whisper
   const w = m.whisper || {};
@@ -125,11 +125,11 @@ function renderMetrics(d) {
     const cls = g.gpu_pct >= 99 ? 'ok' : g.gpu_pct >= 60 ? 'warn' : 'bad';
     $('m-gpu').innerHTML = `${g.name} · <span class="${cls}">${g.gpu_pct ?? '?'}% GPU</span>`;
     $('m-gpu-sub').textContent = `${g.vram_gb} GB VRAM of ${g.size_gb} GB · ctx ${g.context ?? '?'}` + (o.models.length > 1 ? ` · +${o.models.length - 1} more` : '');
-  } else if (d.provider === 'ollama') { $('m-gpu').textContent = 'idle'; $('m-gpu-sub').textContent = 'no model loaded'; }
+  } else if (d.local) { $('m-gpu').textContent = 'idle'; $('m-gpu-sub').textContent = 'no model loaded'; }
   else { $('m-gpu').textContent = d.provider || '–'; $('m-gpu-sub').textContent = 'cloud provider'; }
   // cost
   $('m-cost').textContent = `$${(l.usd || 0).toFixed(l.usd ? 4 : 2)}`;
-  $('m-cost-sub').textContent = d.provider === 'ollama' ? 'local models, $0' : 'Anthropic API spend so far';
+  $('m-cost-sub').textContent = d.local ? 'local models, $0' : 'Anthropic API spend so far';
   renderSystem(d.system);
 }
 
