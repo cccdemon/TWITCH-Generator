@@ -21,3 +21,7 @@ FIRST-LOGIN.txt
 
 # Brainstorming companion mockups
 .superpowers/
+
+# Model files (config/models.yaml, scripts/download-models.sh)
+models/*
+!models/.gitkeep

@@ -143,14 +143,17 @@ def transcribe(
         offset = i * chunk_seconds  # raw-PCM segments split exactly at segment_time
         t0 = time.time()
         last_end = 0.0
-        for start, end, text in transcribe_chunk(chunk):
+        for start, end, text, *rest in transcribe_chunk(chunk):
             last_end = max(last_end, end)
             text = text.strip()
             if not text:
                 continue
+            words = rest[0] if rest else None
+            if words:
+                words = [[round(ws + offset, 2), round(we + offset, 2), w] for ws, we, w in words]
             out.append(TranscriptSegment(start=round(start + offset, 2),
                                          end=round(end + offset, 2),
-                                         text=text))
+                                         text=text, words=words or None))
         wall = time.time() - t0
         # the last chunk is shorter than chunk_seconds; use the audio actually covered
         audio_s = float(chunk_seconds) if i < total - 1 else max(last_end, 1.0)
@@ -191,8 +194,22 @@ def _server_transcriber(server_url: str, language: str | None, timeout: float):
     return run
 
 
-def parse_server_response(body: str) -> list[tuple[float, float, str]]:
-    """verbose_json → (start, end, text) per segment; falls back to SRT text."""
+def _words(seg: dict) -> list[list] | None:
+    """segments[].words[] of verbose_json → [[start, end, word], ...]; None if absent or untimed."""
+    out = []
+    for w in seg.get("words") or []:
+        try:
+            word = str(w["word"]).strip()
+            if word:
+                out.append([float(w["start"]), float(w["end"]), word])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out or None
+
+
+def parse_server_response(body: str) -> list[tuple]:
+    """verbose_json → (start, end, text, words|None) per segment; falls back to SRT
+    text, which yields (start, end, text) without words."""
     stripped = body.lstrip()
     if stripped.startswith("{"):
         data = json.loads(stripped)
@@ -203,7 +220,7 @@ def parse_server_response(body: str) -> list[tuple[float, float, str]]:
                 if not isinstance(s, dict):
                     continue
                 try:
-                    out.append((float(s["start"]), float(s["end"]), str(s.get("text", ""))))
+                    out.append((float(s["start"]), float(s["end"]), str(s.get("text", "")), _words(s)))
                 except (KeyError, TypeError, ValueError):
                     continue
             return out

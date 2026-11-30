@@ -9,7 +9,24 @@ Twitch VOD → short-form clips. Python 3.11, runs as one Docker container. Two 
 - `web` (default CMD) — FastAPI UI on `:9443` (`src/web.py`), per-user login, job queue.
 - `run --vod <url|id> [--no-upload] [--config path]` — one-shot CLI pipeline (`src/main.py:run_pipeline`).
 
-Tests cover only the phone-posting code: `pip install -r requirements-dev.txt`, then `python -m pytest tests -q` (single test: `python -m pytest tests/test_posting_web.py::test_send_records_post_and_locks_trim`). `tests/conftest.py` points `TG_DATA_DIR` at a temp dir and sets `USERS=t:t` before `src.web` is imported; ffmpeg calls are monkeypatched, so the suite runs without ffmpeg. No linter config. Pipeline verification = run the pipeline on a VOD and inspect `data/<vod_id>/` (`candidates.json` vs `moments.json` shows what refine kept). Pure logic (`signals`, `chat`, `audio`, `score`, `refine`) imports without ffmpeg or Whisper and can be exercised with plain Python plus `pyyaml`/`anthropic` installed.
+Tests cover the phone-posting code, scoring, config layering and transcript parsing: `pip install -r requirements-dev.txt`, then `python -m pytest tests -q` (single test: `python -m pytest tests/test_posting_web.py::test_send_records_post_and_locks_trim`). `tests/conftest.py` points `TG_DATA_DIR` at a temp dir and sets `USERS=t:t` before `src.web` is imported; ffmpeg calls are monkeypatched, so the suite runs without ffmpeg. No linter config. Pipeline verification = run the pipeline on a VOD and inspect `data/<vod_id>/` (`candidates.json` vs `moments.json` shows what refine kept). Pure logic (`signals`, `chat`, `audio`, `score`, `refine`) imports without ffmpeg or Whisper and can be exercised with plain Python plus `pyyaml`/`anthropic` installed.
+
+## Highlight Engine (in progress)
+
+The local deployment is being rebuilt towards the "AI Highlight Engine" specification: audio-first, speech/audio/visual scores on a 0..100 scale with a deterministic total, YAMNet + prosody, upload/local files next to Twitch, Vue views, evaluation. Read these before touching the pipeline:
+
+- `ARCHITECTURE.md` — target pipeline, scoring rules, module mapping, the list of deliberate deviations from the specification (section 5).
+- `IMPLEMENTATION_PLAN.md` — phases with done/open status and the open decisions. Update the status marks when a step lands.
+- `MODEL_COMPATIBILITY.md` — what was verified at official sources and measured on the box (models, licenses, backends, speeds, VRAM).
+
+Rules that follow from them:
+
+- The language model never computes a total. It returns category scores; `src/scoring.py` derives `speech`, `total`, selection. A missing component is `None`, never 0 (weights are renormalised).
+- `src/scoring.Highlight` is the single definition of the output format (`highlights.json`, API, UI schema).
+- Engine defaults live in `config/scoring.yaml`, `config/pipeline.yaml`, `config/models.yaml`. `load_config()` layers them: `config/*.yaml` < deployment file (`config.yaml` / `deploy/local/config.yaml`) < `data/config_override.json` (written by the UI; config is mounted read-only). Only add keys there that the cloud `config.yaml` does not use.
+- Models are files in `models/` (gitignored), listed with SHA-256 in `config/models.yaml`; `scripts/download-models.sh` fetches and verifies them and parses the manifest line by line, so keep its layout (`tests/test_engine_config.py` checks it). `scripts/check-hardware.sh` probes GPU, Vulkan, VA-API on the box.
+- No mock implementations outside `tests/`. A stage that cannot run reports "not available".
+- The cloud deployment (`config.yaml`, provider `anthropic`) must keep working unchanged; new behaviour goes behind configuration.
 
 ## Commands
 

@@ -1,0 +1,47 @@
+# Pipeline settings of the highlight engine. Defaults of the specification unless noted.
+# Laid over config.yaml / deploy/local/config.yaml by load_config(); the keys here do not
+# exist in those files, so the cloud deployment is not affected.
+semantic_analysis:
+  window_seconds: 180
+  overlap_seconds: 60
+  context_size: 16384
+  temperature: 0.1
+  thinking_mode: false
+  # Measured 2026-11-30: without a cap Qwen3-14B listed single sentences until it ran
+  # into max_tokens. At most this many candidates per window, none shorter than
+  # clips.min_duration_seconds.
+  max_candidates_per_window: 3
+  max_tokens: 1200
+
+clips:
+  min_duration_seconds: 15
+  max_duration_seconds: 180
+  preferred_duration_seconds: 60
+  pre_roll_seconds: 2
+  post_roll_seconds: 3
+  minimum_score: 70
+
+transcription:
+  # Silero VAD in the app; each speech block goes to whisper on its own. Not the
+  # server's --vad: measured, it puts word timestamps on a shortened timeline.
+  # Never off for large-v3: without VAD it loops on silence and music.
+  vad: true
+  word_timestamps: true
+  language: null            # null = detect; ClipBox sets "de"
+
+audio_analysis:
+  events: true              # YAMNet
+  prosody: opensmile        # opensmile (audEERING Research License: non-commercial use only) | off
+  frame_hop_seconds: 0.4875
+
+visual_analysis:
+  enabled: false            # optional; only at highlight candidates
+  max_frames_per_second: 1
+
+export:
+  video_codec: h264         # h264 | h265
+  aspect: "9:16"            # original | 16:9 | 9:16 | 1:1
+  hardware_encoding: auto   # auto = VA-API when the device answers, else libx264
+  subtitles: [srt]          # srt, vtt
+  burn_subtitles: false
+  metadata_json: true

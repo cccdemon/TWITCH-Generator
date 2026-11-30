@@ -10,6 +10,9 @@ class TranscriptSegment:
     start: float
     end: float
     text: str
+    # Word timestamps [[start, end, word], ...] in VOD seconds, when the backend
+    # delivers them (whisper.cpp verbose_json). None for older transcripts.
+    words: list[list] | None = None
 
 
 @dataclass

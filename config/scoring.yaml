@@ -1,0 +1,42 @@
+# Scoring of the highlight engine (0..100 scale). Read by src/scoring.py.
+# The web UI writes its changes to data/config_override.json; this file holds the defaults.
+scoring:
+  weights:
+    # Defaults of the specification (89/105, 11/105, 5/105). A component that is
+    # switched off or failed drops out and the rest is scaled back to sum 1.
+    speech_weight: 0.8476190476190476
+    audio_weight: 0.10476190476190476
+    visual_weight: 0.047619047619047616
+    # ClipBox extra: Twitch chat velocity. 0 = the specification's formula exactly.
+    chat_weight: 0.0
+
+  # false = plain formula (reproduces the specification's example, total 90.59).
+  # true  = the picture counts only when it does not reduce the total.
+  visual_never_lowers: false
+
+  # A category belongs to a highlight's `categories` from this score on.
+  category_threshold: 60
+
+  # Filters next to clips.minimum_score; both scores come from the language model
+  # and do not enter the total.
+  min_confidence: 0
+  min_standalone_context: 0
+
+  audio:
+    # audio = max(events, dynamics_cap * dynamics): loudness alone never reaches the top.
+    dynamics_cap: 0.6
+    # YAMNet classes that count as a reaction. Game noise (gunshots, explosions,
+    # music) is recorded and shown, but stays out of the score.
+    reaction_classes:
+      - Laughter
+      - Giggle
+      - Chuckle, chortle
+      - Belly laugh
+      - Snicker
+      - Cheering
+      - Applause
+      - Screaming
+      - Shout
+      - Yell
+      - Whoop
+      - Gasp

@@ -1,0 +1,85 @@
+# Model manifest of the local highlight engine: which file, from where, which checksum.
+# scripts/download-models.sh reads this file line by line, so keep the layout:
+# one "  - name:" per model, then "    file:", "    url:", "    sha256:", "    default:"
+# each on its own line. tests/test_models_manifest.py checks the format.
+#
+# Checksums are the SHA-256 published by Hugging Face (LFS oid) on 2026-11-30 and were
+# verified after download on the ClipBox. Licenses: see MODEL_COMPATIBILITY.md.
+# "default: true" = needed by the standard pipeline; the rest is fetched on request.
+models:
+  - name: whisper-large-v3
+    role: transcription
+    runtime: whisper.cpp
+    file: ggml-large-v3.bin
+    url: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
+    sha256: 64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2
+    default: true
+    license: MIT
+    note: F16, 3.1 GB. Source for the Q8_0 build below.
+
+  - name: whisper-large-v3-q8
+    role: transcription
+    runtime: whisper.cpp
+    file: ggml-large-v3-q8_0.bin
+    sha256: 24bc434f372355688ab9a623077a63e5361a1c41f4d8d648977e39f9b060f09e
+    default: false
+    license: MIT
+    build: whisper-quantize ggml-large-v3.bin ggml-large-v3-q8_0.bin q8_0
+    note: Not published upstream; built locally (13 s). Checksum of the build with the whisper.cpp main-vulkan image of 2026-11; another whisper.cpp version may produce different bytes.
+
+  - name: whisper-large-v3-turbo
+    role: transcription
+    runtime: whisper.cpp
+    file: ggml-large-v3-turbo.bin
+    url: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+    sha256: 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
+    default: false
+    license: MIT
+    note: What ClipBox ran before; faster, weaker on German.
+
+  - name: silero-vad
+    role: vad
+    runtime: whisper.cpp
+    file: ggml-silero-v6.2.0.bin
+    url: https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+    sha256: 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+    default: true
+    license: MIT
+
+  - name: qwen3-14b
+    role: semantic_analysis
+    runtime: llama.cpp
+    file: Qwen3-14B-Q4_K_M.gguf
+    url: https://huggingface.co/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf
+    sha256: 500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0
+    default: true
+    license: Apache-2.0
+
+  - name: qwen3-vl-4b
+    role: visual_analysis
+    runtime: llama.cpp
+    file: Qwen3VL-4B-Instruct-Q4_K_M.gguf
+    url: https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf
+    sha256: 66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a
+    default: false
+    license: Apache-2.0
+
+  - name: qwen3-vl-4b-mmproj
+    role: visual_analysis
+    runtime: llama.cpp
+    file: mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf
+    url: https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf
+    sha256: 30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d
+    default: false
+    license: Apache-2.0
+    note: Projector for qwen3-vl-4b. No Q4_K_M projector is published (Q8_0 or F16 only).
+
+  - name: yamnet
+    role: audio_events
+    runtime: ai-edge-litert
+    file: yamnet.tflite
+    url: https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite
+    sha256: 4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf
+    default: false
+    license: Apache-2.0
+    note: FP32, 4.1 MB, input 15600 samples (0.975 s) at 16 kHz mono, 521 AudioSet classes.

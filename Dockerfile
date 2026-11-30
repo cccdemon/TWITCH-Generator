@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
 COPY config.yaml ./config.yaml
+COPY config/ ./config/
 
 # Pipeline artifacts (VODs, clips, transcripts) live here; mount a volume.
 RUN mkdir -p /data

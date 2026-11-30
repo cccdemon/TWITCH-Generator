@@ -32,18 +32,28 @@ fi
 RG=$(getent group render | cut -d: -f3); VG=$(getent group video | cut -d: -f3)
 note "group ids for containers: render=$RG video=$VG"
 
+MODELS="$(cd "$(dirname "$0")/.." && pwd)/models"
+
 echo "== Vulkan (whisper.cpp image)"
 IMG=ghcr.io/ggml-org/whisper.cpp:main-vulkan
-if docker image inspect $IMG >/dev/null 2>&1; then
-  dev=$(docker run --rm --device /dev/dri --group-add "$RG" --group-add "$VG" --entrypoint whisper-cli $IMG \
-        -m /nonexistent 2>&1 | grep -m1 -E "ggml_vulkan: [0-9]+ =")
+# whisper.cpp names its Vulkan device while it loads a model, so the probe needs one.
+WM=$(ls -S "$MODELS"/ggml-large*.bin "$MODELS"/ggml-*.bin 2>/dev/null | grep -v silero | tail -1)
+if ! docker image inspect $IMG >/dev/null 2>&1; then
+  note "$IMG not pulled yet (bootstrap pulls it)"
+elif [ -z "$WM" ]; then
+  note "skipped: no whisper model in models/ (run scripts/download-models.sh)"
+else
+  # one second of silence as 16 kHz mono WAV (44-byte header + zeros), then a real model load
+  PROBE='printf "RIFF\044\175\000\000WAVEfmt \020\000\000\000\001\000\001\000\200\076\000\000\000\175\000\000\002\000\020\000data\000\175\000\000" > /tmp/s.wav
+head -c 32000 /dev/zero >> /tmp/s.wav
+whisper-cli -m "/models/$1" -f /tmp/s.wav 2>&1'
+  dev=$(docker run --rm --device /dev/dri --group-add "$RG" --group-add "$VG" -v "$(dirname "$(readlink -f "$WM")")":/models:ro \
+        --entrypoint sh $IMG -c "$PROBE" probe "$(basename "$WM")" 2>/dev/null | grep -m1 -E "ggml_vulkan: [0-9]+ =")
   case "$dev" in
     *llvmpipe*) fail "Vulkan falls back to llvmpipe (CPU): $dev" ;;
     "")         fail "no Vulkan device reported by whisper.cpp" ;;
     *)          pass "${dev#ggml_vulkan: }" ;;
   esac
-else
-  note "$IMG not pulled yet (bootstrap pulls it)"
 fi
 
 echo "== VA-API encode"
@@ -59,8 +69,7 @@ else
 fi
 
 echo "== Models"
-MODELS="$(cd "$(dirname "$0")/.." && pwd)/models"
-if [ -d "$MODELS" ]; then
+if ls "$MODELS"/*.bin "$MODELS"/*.gguf >/dev/null 2>&1; then
   for f in "$MODELS"/*.bin "$MODELS"/*.gguf "$MODELS"/*.tflite; do
     [ -e "$f" ] && note "$(basename "$f") $(du -h "$f" | cut -f1)"
   done
