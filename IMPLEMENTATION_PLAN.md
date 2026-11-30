@@ -25,34 +25,60 @@ Legende: ✅ erledigt · ▶ in Arbeit · ☐ offen · ⚠ braucht Entscheidung
 | ✅ | CPU-Akustik unter Python 3.12: YAMNet, Silero, openSMILE | Abschnitt 4 |
 | ✅ | VA-API-Encoding H.264 / H.265 / AV1 | Abschnitt 5 |
 | ✅ | Hardware-Prüfskript | `scripts/check-hardware.sh` |
-| ☐ | Qwen3-VL-4B über llama.cpp (mmproj) an echten Kandidatenbildern | erst in Phase 5 nötig |
+| ✅ | Qwen3-VL-4B über llama.cpp (mmproj), Router-Modus mit Modelltausch | Abschnitt 2 |
 
 ## Phase 2: Audio-first-MVP
 
 Ziel: Aus einem Video entsteht `highlights.json` im Format der Spezifikation, das Total wird
 von der Anwendung berechnet, Clips werden geschnitten. Nur Sprache, Akustik wie heute
-(Lautheit).
+(Lautheit). Die neue Strecke liegt hinter `pipeline.mode: engine`; Standard ist `legacy`.
 
 | | Schritt | Dateien |
 |---|---|---|
 | ✅ | Wort-Zeitstempel im Transkript | `src/transcribe.py`, `src/models.py` |
 | ✅ | Bewertungskern 0..100, Renormierung, Highlight-Format, Auswahl | `src/scoring.py` |
 | ✅ | Konfigurationsschichten (`config/*.yaml`, UI-Override) | `src/config.py` |
-| ☐ | VAD in der Anwendung (Silero, `onnxruntime`), Sprachblöcke einzeln an Whisper, Versatz addieren | `src/vad.py`, `src/transcribe.py` |
-| ☐ | Whisper-Server auf Large V3 Q8_0 umstellen (Compose, Entrypoint baut Q8_0) | `deploy/local/` |
-| ☐ | Provider `llamacpp` in `llm.py` (Router-Modus, `json_schema`) | `src/llm.py` |
-| ☐ | Analyse in Fenstern 180 s / 60 s mit Kategorie-Scores, Pydantic-Prüfung, Verwerfen fremder Zeitstempel | `src/analyze.py` |
-| ☐ | Kandidaten zusammenführen (überlappende Fenster), Mindestlänge | `src/select.py` |
-| ☐ | Refine vergibt die endgültigen Kategorie-Scores auf gemeinsamer Skala | `src/refine.py` |
-| ☐ | Grenzen an Wortkanten statt Segmentkanten, Vor-/Nachlauf, 15 bis 180 s | `src/refine.py` |
-| ☐ | `highlights.json` schreiben, `moments.json` daraus ableiten (Post-Panel bleibt lauffähig) | `src/main.py` |
+| ✅ | VAD in der Anwendung (Silero aus faster-whisper, ohne PyTorch), Sprachblöcke einzeln an Whisper | `src/vad.py`, `src/transcribe.py` |
+| ✅ | Whisper-Server auf Large V3 Q8_0, Entrypoint baut die Datei | `deploy/local/` |
+| ✅ | Provider `llamacpp` (Router-Modus, `json_schema`, fester Seed), Dienst `llama` | `src/llm.py`, `deploy/local/llama/` |
+| ✅ | Analyse in Fenstern 180 s / 60 s mit Kategorie-Scores, Pydantic-Prüfung, Verwerfen fremder Zeitstempel, Cache je Fenster | `src/semantic.py` |
+| ✅ | Kandidaten zusammenführen, globale Bewertung auf gemeinsamer Skala, Grenzen an Satzkanten | `src/semantic.py` |
+| ✅ | `highlights.json` schreiben, `moments.json` daraus ableiten (Clips-Seite und Post-Panel laufen weiter) | `src/semantic.py`, `src/main.py` |
+| ✅ | Erster voller Lauf auf der Box (3-h-VOD) | siehe unten |
+| ☐ | Grenzen an Wortkanten (heute Segmentkanten), Vor-/Nachlauf aus `clips.pre_roll/post_roll` | `src/semantic.py`, `src/clip.py` |
 | ☐ | Eingabe: Upload und lokale Datei neben Twitch | `src/ingest.py`, `src/web.py` |
 | ☐ | Einzelstufen aufrufbar: `python -m src.main stage <name>` | `src/main.py` |
-| ☐ | Messlauf: 3 VODs, Ergebnis gegen heutige Pipeline legen | `docs/` |
+| ☐ | Messlauf mit mehreren VODs und Urteil über die Auswahl; danach `engine` als Standard für ClipBox | `docs/` |
 
-Abnahme: Ein 3-Stunden-VOD läuft ohne Cloud durch; jedes Total in `highlights.json` lässt
-sich aus den gespeicherten Teil-Scores und Gewichten nachrechnen; ein Abbruch nach der
-Transkription setzt bei der Analyse fort.
+### Erster voller Lauf (2026-11-30, VOD 3 h 1 min, alles neu berechnet)
+
+| Stufe | Zeit | Ergebnis |
+|---|---|---|
+| Transkription (VAD + Large V3 Q8_0) | 13 min 16 s (13,6× Echtzeit) | 2 585 Segmente, alle Wort-Zeitstempel innerhalb ihres Segments, keine Wiederholungsschleifen |
+| Fenster-Analyse (76 Fenster) | 8 min 14 s | 186 Abschnitte, 2 verworfen |
+| Zusammenführen und Bewertung | 2 min 3 s | 40 Kandidaten, 34 bewertet |
+| Schnitt (Rohstücke) | 22 s | |
+| **Gesamt** | **24 min 17 s** | 57 Tok/s im Mittel, VRAM nach dem Lauf frei |
+
+Ein Abbruch nach der Analyse setzt bei der Bewertung fort (geprüft: zweiter Lauf 2 min 9 s).
+
+Befunde zur Qualität, alle offen:
+
+- **Die Bewertung trennt schlecht.** Erster Lauf: 31 von 34 Kandidaten bekamen 80 oder 90
+  und lagen damit über dem Mindest-Score von 70. Nach schärferer Vorgabe im Prompt streuen
+  die Werte zwischen 60 und 85, weiterhin in Fünferschritten. Deshalb gibt es
+  `clips.max_count` (12), das die Spezifikation nicht kennt. Ob die besten zwölf wirklich
+  die besten sind, hat noch niemand angesehen.
+- **Schlagseite zu „education".** In einem Stream mit viel Gespräch über KI waren 11 von 12
+  Highlights Erklärungen, eines Humor. Ob das den Stream trifft oder das Modell Erklärungen
+  bevorzugt, ist offen.
+- **Spielton wird als Sprache transkribiert.** Im ersten Lauf lag eine Stelle mit Sätzen
+  einer Spielfigur ganz oben. Der Prompt weist jetzt darauf hin; sicher trennen lässt sich
+  das erst mit getrennten Tonspuren oder Sprecher-Erkennung (Phase 3).
+- **Transkription langsamer als gemessen.** 13,6× statt 31× Echtzeit aus dem Einzeltest,
+  weil jeder Sprachblock ein eigener Aufruf ist. Für 3 Stunden sind das 13 Minuten.
+- **Fensterweise Scores unbrauchbar als Rangfolge.** Bestätigt: nach dem Zusammenführen
+  lagen alle 40 Kandidaten zwischen 75 und 95.
 
 ## Phase 3: Akustische Analyse
 
@@ -99,7 +125,7 @@ Vue nur für die neuen Ansichten (entschieden), siehe ARCHITECTURE 4.4.
 
 | | Schritt |
 |---|---|
-| ☐ | GPU Resource Manager: Phasen, Entladen, VRAM-Spitze je Stufe, OOM-Behandlung, CPU-Fallback |
+| ▶ | GPU Resource Manager: Entladen zwischen und nach den Stufen ist da (`llm.unload`, `--models-max 1`); offen: VRAM-Spitze je Stufe, OOM-Behandlung, CPU-Fallback |
 | ☐ | Auswertung: Precision, Recall, F1, Precision@K, zeitliche Überlappung (IoU) gegen manuelle Markierungen |
 | ☐ | Messwerte je Lauf: Minuten pro Videostunde, maximaler VRAM und RAM |
 | ☐ | Export: H.265, 16:9, 1:1, Original, VTT, JSON-Metadaten, VA-API |
