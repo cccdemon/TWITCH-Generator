@@ -99,11 +99,13 @@ def test_upload_queues_a_job_on_the_new_id(client, data, monkeypatch):
     from src import web
     seen = []
     monkeypatch.setattr(web.manager, "submit",
-                        lambda vod, no_upload, title="": seen.append((vod, no_upload, title)) or type("J", (), {"id": "j1"})())
-    r = client.put("/api/upload", params={"name": "Mein Talk (1).mp4"}, content=b"\x01" * 4096)
+                        lambda vod, no_upload, title="", mode="": seen.append((vod, no_upload, title, mode))
+                        or type("J", (), {"id": "j1"})())
+    r = client.put("/api/upload", params={"name": "Mein Talk (1).mp4", "mode": "engine"}, content=b"\x01" * 4096)
     assert r.status_code == 200, r.text
     vid = r.json()["vod_id"]
-    assert seen == [(vid, True, "Mein Talk (1)")] and (data / vid / f"{vid}.mp4").stat().st_size == 4096
+    assert seen == [(vid, True, "Mein Talk (1)", "engine")] and (data / vid / f"{vid}.mp4").stat().st_size == 4096
+    assert client.put("/api/upload", params={"name": "a.mp4", "mode": "turbo"}, content=b"x").status_code == 400
     assert not list(ingest.uploads_dir().iterdir())              # moved, no leftovers
     assert web._job_vod_id(vid) == vid
 
@@ -112,6 +114,20 @@ def test_upload_rejects_other_files_and_needs_login(client, data):
     from src import web
     assert client.put("/api/upload", params={"name": "notes.txt"}, content=b"x").status_code == 415
     assert client.put("/api/upload", params={"name": "a.mp4"}, content=b"").status_code == 400
+    assert not list(ingest.uploads_dir().glob("*"))                # nothing left behind by refused uploads
+
+
+def test_upload_is_refused_when_the_disk_cannot_hold_it(client, data, monkeypatch):
+    from src import web
+    monkeypatch.setattr(web.shutil, "disk_usage", lambda p: type("U", (), {"free": web._UPLOAD_RESERVE + 10})())
+    r = client.put("/api/upload", params={"name": "a.mp4"}, content=b"x" * 100)
+    assert r.status_code == 507 and "Plattenplatz" in r.json()["detail"]
+
+
+def test_start_page_offers_the_upload(client, data):
+def test_start_page_offers_the_upload_and_the_api_needs_login(client, data):
+    from src import web
+    assert 'id="drop"' in page and "/api/upload?name=" in page and 'id="upmode"' in page
     assert TestClient(web.app).put("/api/upload", params={"name": "a.mp4"}, content=b"x").status_code == 401
 
 

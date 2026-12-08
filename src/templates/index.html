@@ -71,6 +71,80 @@
   {% if message %}<div class="msg">{{ message }}</div>{% endif %}
   {% if not users_configured %}<div class="warn">No USERS configured — set USERS in .env (e.g. <code>admin:password</code>) and restart.</div>{% endif %}
 
+  <!-- UPLOAD -->
+  <section class="card" id="upload">
+    <h2>Eigenes Video hochladen <small class="muted" style="font-size:13px">— analysieren, schneiden, posten</small></h2>
+    <div id="drop" style="border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;cursor:pointer">
+      <strong>Video-Dateien hierher ziehen</strong> oder klicken zum Auswählen<br>
+      <small class="muted">MP4, MOV, MKV, WebM, TS · mehrere Dateien möglich · keine Größengrenze außer dem freien Plattenplatz{% if free_gb is not none %} ({{ free_gb }} GB frei){% endif %}</small>
+      <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" multiple style="display:none">
+    </div>
+    <div class="row" style="margin-top:12px;align-items:center">
+      <label style="margin:0">Analyse
+        <select id="upmode" style="width:auto">
+          <option value="engine" {{ 'selected' if engine.mode == 'engine' }}>Highlight Engine — Gespräch, Erklärung (Talk, Tutorial, Vlog)</option>
+          <option value="legacy" {{ 'selected' if engine.mode == 'legacy' }}>bisherige Analyse — Spiel-Momente, Reaktionen</option>
+        </select></label>
+    </div>
+    <div id="uplist" style="margin-top:10px"></div>
+  </section>
+  <script>
+  (function () {
+    const drop = document.getElementById('drop'), inp = document.getElementById('upfile'),
+          list = document.getElementById('uplist'), mode = document.getElementById('upmode');
+    const queue = []; let busy = false, done = 0;
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+    function add(files) {
+      for (const f of files) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:10px;align-items:center;margin:6px 0;font-size:13px';
+        row.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span>` +
+          `<progress max="100" value="0" style="width:180px"></progress><span class="muted st" style="width:230px">wartet</span>`;
+        list.appendChild(row);
+        queue.push({f, row, mode: mode.value});
+      }
+      next();
+    }
+    function next() {
+      if (busy) return;
+      const item = queue.shift();
+      if (!item) { if (done) setTimeout(() => location.reload(), 1200); return; }
+      busy = true;
+      const bar = item.row.querySelector('progress'), st = item.row.querySelector('.st');
+      const xhr = new XMLHttpRequest(), t0 = Date.now();
+      xhr.open('PUT', '{{ base }}/api/upload?name=' + encodeURIComponent(item.f.name) + '&mode=' + item.mode);
+      xhr.upload.onprogress = e => {
+        if (!e.lengthComputable) return;
+        bar.value = 100 * e.loaded / e.total;
+        const mbs = e.loaded / 1e6 / Math.max(1, (Date.now() - t0) / 1000);
+        st.textContent = e.loaded < e.total
+          ? `${Math.round(e.loaded / 1e6)} / ${Math.round(e.total / 1e6)} MB · ${mbs.toFixed(0)} MB/s`
+          : 'wird übernommen ...';
+      };
+      const finish = (ok, text) => {
+        st.textContent = text; st.style.color = ok ? '#8fe3b8' : '#fbc';
+        if (ok) done++;
+        busy = false; next();
+      };
+      xhr.onload = () => {
+        if (xhr.status === 200) return finish(true, 'hochgeladen, Job gestartet');
+        let d = xhr.responseText;
+        try { d = JSON.parse(d).detail || d; } catch (e) {}
+        finish(false, 'Fehler ' + xhr.status + ': ' + d);
+      };
+      xhr.onerror = () => finish(false, 'abgebrochen (Verbindung)');
+      st.textContent = 'startet ...';
+      xhr.send(item.f);
+    }
+    drop.addEventListener('click', () => inp.click());
+    inp.addEventListener('change', () => { add(inp.files); inp.value = ''; });
+    for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--acc)'; });
+    for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--line)'; });
+    drop.addEventListener('drop', e => add(e.dataTransfer.files));
+    window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+  })();
+  </script>
+
   <!-- CLIPS OVERVIEW -->
   <section class="card">
     <h2>Clips <a href="{{ base }}/clips" class="muted" style="font-size:13px">— open clips page →</a></h2>
@@ -203,46 +277,6 @@
       </div>
     </form>
   </section>
-
-  <!-- UPLOAD -->
-  <section class="card">
-    <h2>Video-Datei hochladen</h2>
-    <p class="muted">MP4, MOV, MKV, WebM. Die Datei wird wie ein VOD verarbeitet (ohne Chat-Signal).</p>
-    <div class="row">
-      <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" style="flex:1">
-      <button type="button" id="upbtn">Hochladen + verarbeiten</button>
-    </div>
-    <p class="muted" id="upmsg" style="margin-top:8px"></p>
-  </section>
-  <script>
-  (function () {
-    const btn = document.getElementById('upbtn'), inp = document.getElementById('upfile'),
-          msg = document.getElementById('upmsg');
-    btn.addEventListener('click', () => {
-      const f = inp.files[0];
-      if (!f) { msg.textContent = 'Keine Datei gewählt.'; return; }
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', '{{ base }}/api/upload?name=' + encodeURIComponent(f.name));
-      xhr.upload.onprogress = e => {
-        if (e.lengthComputable) msg.textContent = 'Upload ' + Math.round(100 * e.loaded / e.total) + ' % (' +
-          Math.round(e.loaded / 1e6) + ' / ' + Math.round(e.total / 1e6) + ' MB)';
-      };
-      xhr.onload = () => {
-        btn.disabled = false;
-        if (xhr.status === 200) { msg.textContent = 'Hochgeladen, Job gestartet.'; location.reload(); }
-        else {
-          let d = xhr.responseText;
-          try { d = JSON.parse(d).detail || d; } catch (e) {}
-          msg.textContent = 'Fehler ' + xhr.status + ': ' + d;
-        }
-      };
-      xhr.onerror = () => { btn.disabled = false; msg.textContent = 'Upload abgebrochen (Verbindung).'; };
-      btn.disabled = true;
-      msg.textContent = 'Upload startet ...';
-      xhr.send(f);
-    });
-  })();
-  </script>
 
   <!-- JOBS -->
   <section class="card">

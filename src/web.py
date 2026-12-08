@@ -23,6 +23,7 @@ from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
 )
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -55,6 +56,7 @@ from .settings_store import (
 
 _TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 BASE = root_path()  # external prefix, e.g. "/vod"
+_UPLOAD_RESERVE = 2 * 2**30   # bytes kept free when an upload is accepted
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -392,6 +394,13 @@ def _llm_provider() -> str:
         return "anthropic"
 
 
+def _free_gb() -> int | None:
+    try:
+        return int(shutil.disk_usage(data_dir()).free / 1e9)
+    except OSError:
+        return None
+
+
 def _engine_view() -> dict:
     """Analysis settings as the start page shows them (effective values, all layers)."""
     try:
@@ -429,6 +438,7 @@ def _render(request: Request, vods=None, message: str | None = None) -> HTMLResp
             "settings": current_view(),
             "llm_provider": _llm_provider(),
             "engine": _engine_view(),
+            "free_gb": _free_gb(),
             "platforms": oauth.all_status(),
             "jobs": manager.list(),
             "vods": vods,
@@ -519,32 +529,44 @@ async def create_jobs(request: Request, _: str = Depends(current_user)) -> Redir
 
 
 @app.put("/api/upload")
-async def upload_video(request: Request, name: str, no_upload: bool = True,
+async def upload_video(request: Request, name: str, no_upload: bool = True, mode: str = "",
                        _: str = Depends(current_user)) -> JSONResponse:
     """Take a video file as the raw request body (streamed to disk, never held in memory)
-    and queue it like a VOD. `name` is the original file name."""
+    and queue it like a VOD. `name` is the original file name, `mode` the analysis path
+    for this video (legacy | engine, empty = the configured one)."""
+    if mode not in ("", "legacy", "engine"):
+        raise HTTPException(400, "mode must be legacy or engine")
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name).strip("._") or "video"
     if Path(safe).suffix.lower() not in ingest.VIDEO_SUFFIXES:
-        raise HTTPException(415, f"unsupported file type — one of {', '.join(sorted(ingest.VIDEO_SUFFIXES))}")
+        raise HTTPException(415, f"Dateityp nicht unterstützt — erlaubt: {', '.join(sorted(ingest.VIDEO_SUFFIXES))}")
     updir = ingest.uploads_dir()
     updir.mkdir(parents=True, exist_ok=True)
     dest = updir / safe
-    tmp = updir / (safe + ".part")
+    tmp = updir / f"{safe}.{_secrets.token_hex(4)}.part"      # two uploads of one name do not collide
+    declared = int(request.headers.get("content-length") or 0)
+    if declared and declared > shutil.disk_usage(updir).free - _UPLOAD_RESERVE:
+        raise HTTPException(507, "Nicht genug freier Plattenplatz für diese Datei.")
     try:
         with tmp.open("wb") as f:
             async for chunk in request.stream():
                 f.write(chunk)
-        if tmp.stat().st_size == 0:
-            raise HTTPException(400, "empty upload")
+        size = tmp.stat().st_size
+        if size == 0:
+            raise HTTPException(400, "leere Datei")
+        if declared and size != declared:
+            raise HTTPException(400, "Upload unvollständig — bitte erneut hochladen.")
         os.replace(tmp, dest)
+    except OSError as e:
+        raise HTTPException(507, f"Datei konnte nicht gespeichert werden: {e}") from e
     finally:
         tmp.unlink(missing_ok=True)
     try:
-        vid = ingest.adopt(dest, move=True, title=Path(name).stem)
+        # a remux (MKV, WebM ...) takes a while: off the event loop
+        vid = await run_in_threadpool(ingest.adopt, dest, move=True, title=Path(name).stem, log=lambda s: None)
     except RuntimeError as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(415, str(e)) from e
-    job = manager.submit(vid, no_upload=no_upload, title=Path(name).stem)
+    job = manager.submit(vid, no_upload=no_upload, title=Path(name).stem, mode=mode)
     return JSONResponse({"ok": True, "vod_id": vid, "job": job.id})
 
 
