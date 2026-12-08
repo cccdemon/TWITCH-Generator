@@ -279,7 +279,18 @@ class TikTokFlow(Flow):
             p.tap(nxt[0])
 
             # Editor: "Next" next to "Story" / "Your Story" (TikTok renamed it; never tap Story).
-            ed = self.wait(lambda n: f(n, text=r"(Your )?Story") and f(n, text="Next"), "Editor", timeout=40)
+            ed = self.wait(lambda n: n if (f(n, text=r"(Your )?Story") and f(n, text="Next")) else None,
+                           "Editor", timeout=40)
+            if opts.get("story"):
+                # A story has no caption and no post page: the editor's story button publishes.
+                if self.dry_run:
+                    self.log("  Probelauf: stoppe vor „Your Story“")
+                    return "Probelauf ok – bis vor „Your Story“"
+                act = self._activity()
+                p.tap(f(ed, text=r"(Your )?Story")[0])
+                self.log(f"  Story getippt, warte auf Upload ({act or '?'})")
+                return "Story " + self.after_publish(lambda n: f(n, text=r"(Your )?Story") and f(n, text="Next"),
+                                                     "Editor schließt", settle=45, act_before=act)
             p.tap(f(ed, text="Next")[0])
 
             # Return the whole screen (`A and B` would return only B's nodes).
@@ -396,6 +407,44 @@ class InstagramFlow(Flow):
                 time.sleep(1.5)
         raise PhoneError(f"Instagram: Schalter „{label}“ nicht gefunden oder nicht umstellbar")
 
+    @staticmethod
+    def story_tile(nodes: list[Node]) -> tuple[Node, Node] | None:
+        """(first video tile, its duration label) of the story picker, or None while it is
+        not the picker. The first cell of the grid is the camera, not a video."""
+        f = Phone.find
+        if not f(nodes, text="Add to story"):
+            return None
+        tiles = sorted(f(nodes, desc="Unselected Video thumbnail.*", rid="gallery_grid_item_thumbnail"),
+                       key=lambda t: (t.bounds[1], t.bounds[0]))
+        if not tiles:
+            return None
+        x1, y1, x2, y2 = tiles[0].bounds
+        lab = [t for t in f(nodes, text=r"\d+:\d{2}") if x1 <= t.center[0] <= x2 and y1 <= t.center[1] <= y2]
+        return (tiles[0], lab[0]) if lab else None
+
+    def _story(self, dur_ms: int) -> str:
+        """From the open create menu: story picker → editor → "Your stories". Mapped on
+        Instagram 455.x, 2026-12-08. A story carries no caption here."""
+        f = Phone.find
+        p = self.p
+        p.tap(self.wait(self.first(desc="Create new story"), "Story-Auswahl"))
+        first, lab = self.wait(self.story_tile, "Story-Galerie", timeout=30)
+        secs = label_seconds(lab.text)
+        if secs is None or abs(secs - dur_ms / 1000) > 1.5:
+            raise PhoneError(f"Instagram: erstes Galerie-Video ist {lab.text}, Clip hat {dur_ms / 1000:.0f} s")
+        p.tap(first)
+        # the editor plays the clip; a tap pauses it if the screen cannot be read
+        btn = self.wait(self.first(rid="your_story_share_shortcut_button"), "Story-Editor", timeout=40,
+                        unstick=lambda: (p.tap(540, 1000), time.sleep(1.5)))
+        if self.dry_run:
+            self.log("  Probelauf: stoppe vor „Your stories“")
+            return "Probelauf ok – bis vor „Your stories“"
+        act = self._activity()
+        p.tap(btn)
+        self.log(f"  Your stories getippt, warte auf Upload ({act or '?'})")
+        return "Story " + self.after_publish(lambda n: f(n, rid="your_story_share_shortcut_button"),
+                                             "Story-Editor schließt", settle=60, act_before=act)
+
     def run(self, clip_path: str, clip_name: str, caption: str, opts: dict) -> str:
         f = Phone.find
         p = self.p
@@ -412,6 +461,8 @@ class InstagramFlow(Flow):
             self.log(f"  Account {self.account} ok")
 
             p.tap(self.wait(self.first(desc="Create New"), "Create-Knopf"))
+            if opts.get("story"):
+                return self._story(dur_ms)
             p.tap(self.wait(self.first(desc="Create new reel"), "Reel-Auswahl"))
 
             def first_tile(n):

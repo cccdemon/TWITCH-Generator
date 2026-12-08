@@ -436,12 +436,14 @@ def post_send(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
     platforms = [p for p in body.get("platforms") or [] if p in posting.LIMITS]
     if not platforms:
         raise HTTPException(400, "keine Plattform gewählt")
-    if not caption:
-        raise HTTPException(400, "Text ist leer")
-    check = posting.check_caption(caption)
-    errors = [check["errors"][p] for p in platforms if not check["ok"][p]]
-    if errors:
-        raise HTTPException(400, "; ".join(errors))
+    story = bool(body.get("story"))       # a story is published without text, so none is required
+    if not story:
+        if not caption:
+            raise HTTPException(400, "Text ist leer")
+        check = posting.check_caption(caption)
+        errors = [check["errors"][p] for p in platforms if not check["ok"][p]]
+        if errors:
+            raise HTTPException(400, "; ".join(errors))
     if not path.is_file():
         if posting.raw_info(vdir, clip):
             raise HTTPException(400, "Clip ist noch nicht gerendert – erst rendern")
@@ -457,13 +459,15 @@ def post_send(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
         title, _ = _clip_meta(clip, _moments(vod))
         meta = {"platforms": platforms, "caption": caption, "clip_name": clip, "title": title,
                 "source": f"{vod}/{clip}", "run_at": run_at,
-                "threads": bool(body.get("threads", True)), "dry_run": bool(body.get("dry_run"))}
+                "threads": bool(body.get("threads", True)) and not story, "story": story,
+                "dry_run": bool(body.get("dry_run"))}
         sig = _file_sig(path)
         pid = _poster_call(poster_client.create, path, meta)
         store.add_post(clip, {"id": pid, "platforms": platforms, "dry_run": meta["dry_run"],
-                              "threads": meta["threads"], "run_at": run_at, "created": time.time(),
-                              "status": "queued", "caption": caption, "file": sig})
-        store.update(clip, caption=caption)
+                              "threads": meta["threads"], "story": story, "run_at": run_at,
+                              "created": time.time(), "status": "queued", "caption": caption, "file": sig})
+        if caption:
+            store.update(clip, caption=caption)
     return JSONResponse(_panel(vod, clip))
 
 

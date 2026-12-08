@@ -179,7 +179,8 @@ async def create_post(video: UploadFile = File(...), meta: str = Form(...)) -> J
     if not platforms:
         raise HTTPException(400, "no platform selected")
     caption = str(m.get("caption", "")).strip()
-    if not caption:
+    story = bool(m.get("story"))          # a story carries no caption
+    if not caption and not story:
         raise HTTPException(400, "caption empty")
     if "instagram" in platforms and len(caption) > 2200:
         raise HTTPException(400, "Instagram: Text länger als 2200 Zeichen")
@@ -193,7 +194,7 @@ async def create_post(video: UploadFile = File(...), meta: str = Form(...)) -> J
     run_at = float(m.get("run_at") or time.time())
     pid = store.add(run_at=run_at, clip_name=name, title=str(m.get("title", ""))[:200],
                     source=str(m.get("source", ""))[:200], caption=caption, platforms=platforms,
-                    options={"threads": bool(m.get("threads", True))}, dry_run=bool(m.get("dry_run")))
+                    options={"threads": bool(m.get("threads", True)), "story": story}, dry_run=bool(m.get("dry_run")))
     MEDIA.mkdir(parents=True, exist_ok=True)
     tmp = _media_path(pid).with_suffix(".part")
     with tmp.open("wb") as fh:

@@ -406,6 +406,11 @@ async function loadPanel(card, p) {
       <button type="button" class="sec" data-a="tags">KI-Tags neu</button></div>
     <h4><span class="n">6</span>Senden <span class="pnote">— wohin und wann</span></h4>
     <div class="row">
+      <span class="pnote">Als</span>
+      <label><input type="radio" name="kind-${esc(name)}" value="post" checked> Post</label>
+      <label title="Erscheint 24 Stunden in der Story, ohne Text"><input type="radio" name="kind-${esc(name)}" value="story"> Story</label>
+      <span class="pnote" data-a="kindnote"></span></div>
+    <div class="row">
       <label><input type="checkbox" data-p="tiktok"> TikTok</label>
       <label><input type="checkbox" data-p="instagram"> Instagram</label>
       <label><input type="checkbox" data-a="threads"> Threads</label>
@@ -498,7 +503,10 @@ async function loadPanel(card, p) {
     if (c.dataset.a === "threads") lsSet("tg.threads", c.checked);
     update(S);
   }));
+  const kind = lsGet("tg.kind", "post");
+  p.querySelectorAll(`input[name="kind-${CSS.escape(name)}"]`).forEach(r => { r.checked = r.value === kind; });
   p.querySelectorAll(`input[type=radio]`).forEach(r => r.addEventListener("change", () => {
+    if (r.name.startsWith("kind-")) lsSet("tg.kind", r.value);
     q('[data-a="at"]').disabled = !p.querySelector('input[value="later"]').checked; update(S);
   }));
   q('[data-a="at"]').addEventListener("input", () => update(S));
@@ -853,6 +861,7 @@ function initAutocut(S) {
   drawAcList(S);
 }
 
+function isStory(S) { const r = S.p.querySelector('input[name^="kind-"]:checked'); return !!r && r.value === "story"; }
 function captionCheck(c) {
   const chars = c.length, tags = (c.match(/#/g) || []).length, links = (c.match(LINK_RX) || []).length;
   const ok = {}, err = {};
@@ -873,7 +882,10 @@ function update(S) {
   q('[data-a="cnt"]').innerHTML =
     `<b${cls(!ck.ok.tiktok)}>TikTok ${ck.chars}/4000</b> · <b${cls(ck.chars > 2200)}>Insta ${ck.chars}/2200</b> · ` +
     `<b${cls(ck.tags > 30)}>${ck.tags}/30 Hashtags</b> · ${ck.links} Link${ck.links === 1 ? "" : "s"}`;
-  q('[data-a="threads"]').disabled = !ig;
+  const story = isStory(S);
+  q('[data-a="threads"]').disabled = !ig || story;
+  q('[data-a="kindnote"]').textContent = story ? "Story: ohne Text und ohne Threads, 24 Stunden sichtbar" : "";
+  q('[data-a="cap"]').disabled = story;
   const unrendered = S.w.rendered === false;
   const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S);
   drawAc(S); drawSegs(S);
@@ -883,12 +895,12 @@ function update(S) {
   if (S.locked) why = "Clip ist geplant – zum Ändern erst abbrechen";
   else if (dirty) why = "erst rendern – gesendet wird nur, was die Vorschau zeigt";
   else if (!plats.length) why = "Plattform wählen";
-  else if (!cap.trim()) why = "Text fehlt";
-  else if (errs.length) why = errs.join("; ");
+  else if (!story && !cap.trim()) why = "Text fehlt";
+  else if (!story && errs.length) why = errs.join("; ");
   else if (later && !q('[data-a="at"]').value) why = "Uhrzeit wählen";
   const send = q('[data-a="send"]');
   send.disabled = !!why || S.busy || !POSTING;
-  send.textContent = dirty && !S.locked ? "erst Schritt 4: rendern" : "An Handy senden";
+  send.textContent = dirty && !S.locked ? "erst Schritt 4: rendern" : story ? "Als Story an Handy senden" : "An Handy senden";
   q('[data-a="err"]').textContent = (why && why !== "Plattform wählen" && why !== "Text fehlt") ? why : "";
   q('[data-a="render"]').disabled = S.locked || S.busy || !dirty;
   q('[data-a="reset"]').disabled = S.locked || S.busy;
@@ -922,7 +934,8 @@ async function send(S) {
   const plats = [...S.p.querySelectorAll("[data-p]:checked")].map(x => x.dataset.p);
   const later = S.p.querySelector('input[value="later"]').checked;
   const body = {caption: q('[data-a="cap"]').value, platforms: plats,
-                threads: plats.includes("instagram") && q('[data-a="threads"]').checked,
+                story: isStory(S),
+                threads: !isStory(S) && plats.includes("instagram") && q('[data-a="threads"]').checked,
                 dry_run: q('[data-a="dry"]').checked,
                 run_at: later ? Date.parse(q('[data-a="at"]').value) / 1000 : 0};
   try {
@@ -949,6 +962,7 @@ function renderPosts(S) {
     el.className = "pitem" + (i ? " old" : "");
     const st = rec.status || "";
     let head = `<b class="badge pstate ${esc(st)}">${esc(ST_LABEL[st] || st)}</b> ${esc((rec.platforms || []).join(" + "))}`;
+    if (rec.story) head += ` · Story`;
     if (rec.dry_run) head += ` · Probelauf`;
     if (st === "queued") head += ` · ${clock(rec.run_at)}`;
     let html = `<div>${head}</div>`;

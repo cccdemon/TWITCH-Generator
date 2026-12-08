@@ -300,3 +300,16 @@ def test_panel_crop_default_uses_facecam(client, vod):
     d = client.get(URL).json()["crop_default"]
     assert d["cam"] == {"x": 0.75, "y": 0.02, "w": 0.24, "h": 0.3} and d["layout"] in ("split", "crop")
     assert 0 < d["game"]["w"] <= 1 and d["game"]["h"] == 1
+
+
+def test_story_needs_no_text_and_is_passed_on(client, vod, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(poster_client, "create", lambda path, meta: seen.update(meta) or 11)
+    # a post without text is refused, a story is not
+    assert client.post(URL + "/send", json={"caption": "", "platforms": ["instagram"]}).status_code == 400
+    r = client.post(URL + "/send", json={"caption": "", "platforms": ["tiktok", "instagram"], "story": True, "threads": True})
+    assert r.status_code == 200, r.text
+    assert seen["story"] is True and seen["threads"] is False and seen["caption"] == ""
+    rec = posting.PostStore(vod).get(CLIP)["posts"][0]
+    assert rec["story"] is True and rec["id"] == 11
+    assert 'value="story"' in client.get("/clips/555").text
