@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -233,6 +234,60 @@ def render_clip(
                 srt_path=str(srt_path) if has_subs else None)
 
 
+def has_audio(path: Path) -> bool:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                              "stream=index", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, check=True).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return False
+    return bool(out.strip())
+
+
+def measure_silence(source: Path, start: float, end: float, *, seek: float | None = None,
+                    noise_db: float = -35.0, min_len: float = 0.3) -> list[tuple[float, float]]:
+    """Silent stretches of [start, end] as (from, to) in the same time base as `start`
+    (ffmpeg silencedetect, audio only). `seek` = where `start` sits inside `source`.
+    Music or game sound under the speech is not silence: then this finds little."""
+    pos = float(start) if seek is None else max(0.0, float(seek))
+    r = subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-ss", f"{pos:.3f}", "-t", f"{max(0.1, float(end) - float(start)):.3f}",
+         "-i", str(source), "-vn", "-af", f"silencedetect=noise={noise_db}dB:d={min_len}", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=300)
+    out, begin = [], None
+    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", r.stderr or ""):
+        t = float(start) + max(0.0, float(m.group(2)))
+        if m.group(1) == "start":
+            begin = t
+        elif begin is not None:
+            out.append((round(begin, 3), round(min(t, float(end)), 3)))
+            begin = None
+    if begin is not None:                       # silence runs to the end of the range
+        out.append((round(begin, 3), round(float(end), 3)))
+    return [(a, b) for a, b in out if b > a]
+
+
+def _cut_graph(vlabel: str, keep: list[tuple[float, float]], audio: bool) -> tuple[str, str, str | None]:
+    """Filter graph that joins the kept pieces (seconds from the start of the input) into
+    one stream: (graph, video label, audio label or None). trim/concat instead of select,
+    so variable frame rates (phone videos) stay in sync; a few ms of fade on each audio
+    edge so a cut does not click."""
+    n = len(keep)
+    g = [f"{vlabel}split={n}" + "".join(f"[cv{i}]" for i in range(n))]
+    for i, (a, b) in enumerate(keep):
+        g.append(f"[cv{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[ck{i}]")
+    g.append("".join(f"[ck{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcut]")
+    if not audio:
+        return ";".join(g), "[vcut]", None
+    g.append(f"[0:a]asplit={n}" + "".join(f"[ca{i}]" for i in range(n)))
+    for i, (a, b) in enumerate(keep):
+        fade = 0.008 if b - a > 0.05 else 0.0
+        fades = (f",afade=t=in:st=0:d={fade},afade=t=out:st={b - a - fade:.3f}:d={fade}" if fade else "")
+        g.append(f"[ca{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS{fades}[cb{i}]")
+    g.append("".join(f"[cb{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[acut]")
+    return ";".join(g), "[vcut]", "[acut]"
+
+
 def render_custom(
     source: Path,
     out_path: Path,
@@ -249,6 +304,7 @@ def render_custom(
     burn_subtitles: bool = False,
     title: str = "",
     seek: float | None = None,
+    keep: list[tuple[float, float]] | None = None,
 ) -> Path:
     """Render one clip from an explicit trim window + crop regions (GUI editor).
 
@@ -258,6 +314,8 @@ def render_custom(
     Boxes are fractions {x,y,w,h} of the source frame; None = full frame.
     `start` is the VOD second (subtitles are taken from there); `seek` is where that
     second sits inside `source` when it is a raw piece rather than the whole VOD.
+    `keep`: pieces of [start, start + duration] that stay, in VOD seconds (autocut);
+    everything between them is cut out. None = the whole window.
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     start = max(0.0, float(start))
@@ -285,6 +343,20 @@ def render_custom(
         if has_subs:
             chain += f",{_subtitles_filter(srt_path)}"
         cmd += ["-vf", chain]
+
+    rel = [(max(0.0, a - start), min(duration, b - start)) for a, b in keep or []]
+    rel = [(a, b) for a, b in rel if b - a > 0.02]
+    if rel and not (len(rel) == 1 and rel[0][0] <= 0.02 and rel[0][1] >= duration - 0.02):
+        # the cut comes last: regions and subtitles are applied on the original timeline
+        if layout == "split":
+            del cmd[-6:]                                  # -filter_complex graph -map v -map 0:a?
+        else:
+            del cmd[-2:]                                  # -vf chain
+            graph, vlabel = f"[0:v]{chain}[vfull]", "[vfull]"
+        cut, vcut, acut = _cut_graph(vlabel, rel, has_audio(source))
+        cmd += ["-filter_complex", f"{graph};{cut}", "-map", vcut]
+        if acut:
+            cmd += ["-map", acut]
 
     tmp = out_path.with_suffix(".mp4.part")
     cmd += [

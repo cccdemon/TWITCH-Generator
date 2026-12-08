@@ -53,7 +53,7 @@ def test_clip_kind_unknown_name_is_edit():
 
 def test_store_roundtrip_and_lock(tmp_path):
     s = PostStore(tmp_path)
-    assert s.get("c.mp4") == {"trim": None, "caption": None, "ai_tags": None, "posts": []}
+    assert s.get("c.mp4") == {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None}
     s.add_post("c.mp4", {"id": 7, "status": "queued", "platforms": ["tiktok"]})
     assert is_locked(s.get("c.mp4")) is True
     s.update("c.mp4", posts=[{"id": 7, "status": "done"}])

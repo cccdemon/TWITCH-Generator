@@ -380,7 +380,45 @@ def post_trim(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
     except (KeyError, TypeError, ValueError):
         raise HTTPException(400, "start/end fehlen")
     crop = body.get("crop")
-    return JSONResponse({"window": _trim_call(posting.apply_trim, vod, clip, start, end, crop=crop)})
+    return JSONResponse({"window": _trim_call(posting.apply_trim, vod, clip, start, end, crop=crop,
+                                              cuts=body.get("cuts"))})
+
+
+@router.post("/api/post/{vod}/{clip}/autocut")
+def post_autocut(request: Request, vod: str, clip: str, body: dict = Body(default={})) -> JSONResponse:
+    """Find pauses, fillers and repeated words in the clip's cut window (nothing is rendered).
+    Body: start/end (default: the current window) and the autocut options."""
+    from . import autocut
+    from . import clip as clip_stage
+
+    _user(request)
+    vdir = _vod_dir(vod)
+    _require_clip(vod, clip)
+    w = posting.window(vdir, clip, _moments(vod), load_config())
+    if w["mode"] != "source":
+        raise HTTPException(409, "Autocut braucht das Rohstück oder das Original-Video dieses Clips.")
+    try:
+        start = max(w["min"], float(body.get("start", w["start"])))
+        end = min(w["max"], float(body.get("end", w["end"])))
+        opts = autocut.options({k: body[k] for k in autocut.DEFAULTS if k in body})
+    except (TypeError, ValueError):
+        raise HTTPException(400, "start/end/Optionen ungültig")
+    if end - start < posting.MIN_LEN_S:
+        raise HTTPException(400, "Schnittfenster zu kurz")
+    segments = _segments(vdir)
+    if not segments:
+        raise HTTPException(409, "Kein Transkript für dieses Video – Autocut nicht verfügbar.")
+    silences = None
+    try:
+        raw = posting.raw_info(vdir, clip)
+        if raw and raw["start"] - 0.01 <= start and end <= raw["end"] + 0.01:
+            silences = clip_stage.measure_silence(posting.raw_path(vdir, clip), start, end, seek=start - raw["start"])
+        elif posting._source(vdir).exists():
+            silences = clip_stage.measure_silence(posting._source(vdir), start, end)
+    except Exception:  # noqa: BLE001 — without the measurement pauses come from the word times
+        silences = None
+    out = autocut.analyze(segments, start, end, silences=silences, opts=opts)
+    return JSONResponse({**out, "start": start, "end": end})
 
 
 @router.post("/api/post/{vod}/{clip}/reset")

@@ -78,6 +78,17 @@
   .tl .h:focus { outline:2px solid #fff; outline-offset:1px; }
   .tl .h::after { content:""; position:absolute; left:6px; top:12px; bottom:12px; width:2px; background:#653; }
   .tl .ph { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none; }
+  .tl .cutm { position:absolute; top:0; bottom:0; min-width:2px; background:rgba(255,90,80,.62); pointer-events:none; }
+  .tl .cutm.off { background:repeating-linear-gradient(45deg, rgba(255,90,80,.3) 0 3px, transparent 3px 6px); }
+  .acsum { font-size:13px; font-variant-numeric:tabular-nums; }
+  .acsum b { color:#8fe3b8; }
+  .aclist { display:flex; flex-direction:column; gap:2px; max-height:190px; overflow:auto; font-size:12px; }
+  .acitem { display:flex; gap:8px; align-items:center; padding:2px 4px; border-radius:4px; font-variant-numeric:tabular-nums; }
+  .acitem:hover { background:#24242e; }
+  .acitem .k { width:98px; font-weight:600; }
+  .acitem .k.pause { color:#f0c674; } .acitem .k.filler { color:#b98cff; } .acitem .k.repeat { color:#4da3ff; }
+  .acitem .tx { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mut); }
+  .acitem button { padding:1px 8px; font-size:11px; }
   .sig { width:100%; height:26px; display:block; }
   .tinfo { display:flex; justify-content:space-between; font-size:12px; color:var(--mut); font-variant-numeric:tabular-nums; }
   .post textarea { width:100%; box-sizing:border-box; min-height:110px; background:#111; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px; font:13px/1.4 system-ui,sans-serif; }
@@ -326,6 +337,9 @@ async function loadPanel(card, p) {
              cuts: [], audio: [], chat: [], posts: d.posts, locked: d.locked, proxy: false, busy: false,
              cropDefault: d.crop_default};
   S.crop = JSON.parse(JSON.stringify(d.window.crop || d.crop_default));
+  // autocut: the ranges the rendered clip was made with come back as plain pairs
+  S.ac = (d.window.cuts || []).map(c => ({start: c[0], end: c[1], kind: "applied", text: "im gerenderten Clip", on: true}));
+  S.acSkip = false;
   p.innerHTML = `
     <h4>Schnitt</h4>
     <div class="pvrow">
@@ -342,9 +356,24 @@ async function loadPanel(card, p) {
     <div class="row"><button type="button" class="sec" data-a="play">▶ Vorschau In→Out</button>
       <label title="Griffe rasten im Umkreis von 0,4 s an Satzgrenzen ein (Alt beim Ziehen: aus)"><input type="checkbox" data-a="snap"> an Sätzen einrasten</label>
       <span class="pnote" data-a="pvnote"></span></div>
-    <div class="tl"><div class="orig"></div><div class="sel"></div><div class="h" data-h="in" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="h" data-h="out" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="ph"></div></div>
+    <div class="tl"><div class="orig"></div><div class="sel"></div><div class="h" data-h="in" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="h" data-h="out" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="acm"></div><div class="ph"></div></div>
     <canvas class="sig" height="26"></canvas>
     <div class="tinfo"><span data-a="tmin"></span><span data-a="tcur"></span><span data-a="tmax"></span></div>
+    <h4>Autocut <span class="pnote" style="text-transform:none;letter-spacing:0">— Pausen, Füllwörter, doppelte Wörter raus</span></h4>
+    <div class="row">
+      <button type="button" class="sec" data-a="acrun">🔎 Analysieren</button>
+      <label title="Stille, die länger ist, wird auf 0,25 s gekürzt">Pausen ab <input type="number" data-a="acpause" value="0.6" min="0.2" max="5" step="0.1" style="width:58px"> s</label>
+      <label><input type="checkbox" data-a="ack-pauses" checked> Pausen</label>
+      <label><input type="checkbox" data-a="ack-fillers" checked> Füllwörter</label>
+      <label><input type="checkbox" data-a="ack-repeats" checked> Wiederholungen</label></div>
+    <div class="acsum" data-a="acsum"></div>
+    <div class="row" data-a="accmp" style="display:none">
+      <button type="button" class="sec" data-a="acbefore">▶ Vorher</button>
+      <button type="button" class="sec" data-a="acafter">▶ Nachher</button>
+      <button type="button" class="sec" data-a="acall">alle an</button>
+      <button type="button" class="sec" data-a="acnone">alle aus</button>
+      <span class="pnote" data-a="acnote"></span></div>
+    <div class="aclist" data-a="aclist"></div>
     <div class="row"><button type="button" data-a="render">🎬 Fertigen Clip rendern</button>
       <button type="button" class="sec" data-a="reset">Zurücksetzen</button><span class="pnote" data-a="rnote"></span></div>
     <h4>Text</h4>
@@ -378,6 +407,11 @@ async function loadPanel(card, p) {
   S.pv.addEventListener("timeupdate", () => {
     const t = S.pv.currentTime + pvOffset(S);
     if (!S.pv.paused && t >= S.outT) S.pv.currentTime = Math.max(0, S.inT - pvOffset(S));
+    // "Nachher": jump over the active cuts while playing the original material
+    if (S.acSkip && !S.pv.paused) {
+      const c = acActive(S).find(c => t >= c[0] - 0.02 && t < c[1] - 0.05);
+      if (c) S.pv.currentTime = Math.max(0, c[1] - pvOffset(S));
+    }
     drawTl(S, t);
   });
 
@@ -418,7 +452,8 @@ async function loadPanel(card, p) {
   S.pv.addEventListener("play", () => { q('[data-a="play"]').textContent = "⏸ Stopp"; });
   S.pv.addEventListener("pause", () => { q('[data-a="play"]').textContent = "▶ Vorschau In→Out"; });
   q('[data-a="render"]').onclick = () => runTrim(S, "/trim",
-    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: S.crop} : {start: S.inT, end: S.outT});
+    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: S.crop, cuts: acActive(S)} : {start: S.inT, end: S.outT});
+  initAutocut(S);
   initCrop(S);
   q('[data-a="reset"]').onclick = () => { if (confirm(S.w.raw ? "Gerenderten Clip verwerfen und zum Rohstück zurück?" : "Ursprünglichen Schnitt wiederherstellen?")) runTrim(S, "/reset"); };
   q('[data-a="tags"]').onclick = async () => {
@@ -642,6 +677,86 @@ function drawSig(S) {
   g.fillStyle = "#666"; for (const c of S.cuts) g.fillRect((c - S.w.min) / span * w, h - 3, 1, 3);
 }
 
+// ------------------------------------------------------------------ autocut
+// S.ac = finds of the last analysis (or the cuts of the rendered clip), each with `on`.
+// Active = switched on and inside In..Out; that list is what "Nachher" skips and what
+// the render cuts out.
+const AC_KIND = {pause: "Pause", filler: "Füllwort", repeat: "Wiederholung", applied: "Schnitt"};
+function acActive(S) {
+  return (S.ac || []).filter(c => c.on && c.end > S.inT && c.start < S.outT)
+    .map(c => [Math.max(c.start, S.inT), Math.min(c.end, S.outT)]).filter(c => c[1] - c[0] > 0.02);
+}
+const acKey = cuts => JSON.stringify(cuts.map(c => [Math.round(c[0] * 20) / 20, Math.round(c[1] * 20) / 20]));
+function acDirty(S) { return S.w.mode === "source" && acKey(acActive(S)) !== acKey(S.w.cuts || []); }
+function drawAc(S) {
+  const q = S.q, box = q(".acm");
+  if (!box) return;
+  const inWin = (S.ac || []).filter(c => c.end > S.inT && c.start < S.outT);
+  box.innerHTML = inWin.map(c => `<div class="cutm${c.on ? "" : " off"}" style="left:${pct(S, c.start)};width:calc(${pct(S, c.end)} - ${pct(S, c.start)})"></div>`).join("");
+  const act = acActive(S), before = S.outT - S.inT, saved = act.reduce((s, c) => s + c[1] - c[0], 0);
+  const n = k => inWin.filter(c => c.on && c.kind === k).length;
+  const sum = q('[data-a="acsum"]');
+  if (!(S.ac || []).length) { sum.innerHTML = S.acInfo || ""; q('[data-a="accmp"]').style.display = "none"; return; }
+  const parts = [["pause", "Pausen"], ["filler", "Füllwörter"], ["repeat", "Wiederholungen"], ["applied", "Schnitte"]]
+    .filter(([k]) => n(k)).map(([k, l]) => `${n(k)} ${l}`);
+  sum.innerHTML = `Vorher <b>${before.toFixed(1)} s</b> → Nachher <b>${(before - saved).toFixed(1)} s</b> · ` +
+    `−${saved.toFixed(1)} s (${before ? Math.round(100 * saved / before) : 0} %) · ${act.length} Schnitte` +
+    (parts.length ? ` (${parts.join(", ")})` : "") + (S.acInfo ? `<br><span class="pnote">${S.acInfo}</span>` : "");
+  q('[data-a="accmp"]').style.display = "";
+  q('[data-a="acnote"]').textContent = acDirty(S) ? "noch nicht gerendert" : (S.w.cuts || []).length ? "so gerendert" : "";
+}
+function drawAcList(S) {
+  const long = S.w.mode === "source", list = S.q('[data-a="aclist"]');
+  list.innerHTML = (S.ac || []).map((c, i) =>
+    `<label class="acitem"><input type="checkbox" data-i="${i}" ${c.on ? "checked" : ""}>` +
+    `<span class="k ${c.kind}">${AC_KIND[c.kind] || c.kind}</span><span>${tfmt(c.start, long)}</span>` +
+    `<span>−${(c.end - c.start).toFixed(2)} s</span><span class="tx" title="${esc(c.text)}">${esc(c.text)}</span>` +
+    `<button type="button" class="sec" data-go="${i}" title="Stelle anhören (2 s davor)">▶</button></label>`).join("");
+}
+function acPlay(S, skip, from) {
+  S.acSkip = skip;
+  seek(S, from === undefined ? S.inT : from);
+  S.pv.play().catch(() => {});
+}
+function initAutocut(S) {
+  const q = S.q, src = S.w.mode === "source";
+  q('[data-a="acrun"]').disabled = !src;
+  if (!src) S.acInfo = "Autocut braucht das Rohstück oder das Original-Video.";
+  q('[data-a="acrun"]').onclick = async () => {
+    const b = q('[data-a="acrun"]'); b.disabled = true; b.textContent = "analysiert …";
+    try {
+      const r = await api("POST", S.url + "/autocut", {start: S.inT, end: S.outT,
+        max_pause: parseFloat(q('[data-a="acpause"]').value) || 0.6,
+        pauses: q('[data-a="ack-pauses"]').checked, fillers: q('[data-a="ack-fillers"]').checked,
+        repeats: q('[data-a="ack-repeats"]').checked});
+      S.ac = r.cuts;
+      const notes = [];
+      if (!r.cuts.length) notes.push("Nichts gefunden: keine Pause über der Schwelle, keine doppelten Wörter, keine Füllwörter.");
+      if (!r.words) notes.push("Dieses Transkript hat keine Wort-Zeitstempel: nur Pausen, keine Wörter.");
+      if (!r.silence_measured) notes.push("Stille im Ton nicht messbar: Pausen nur aus den Wortzeiten.");
+      if (r.summary.offered) notes.push(`${r.summary.offered} Fund(e) ausgeschaltet, weil wohl Absicht (z. B. „sehr, sehr“).`);
+      S.acInfo = notes.join(" ");
+      drawAcList(S); update(S);
+    } catch (e) { S.acInfo = `<span class="perr">${esc(e.message)}</span>`; drawAc(S); }
+    b.disabled = false; b.textContent = "🔎 Analysieren";
+  };
+  q('[data-a="aclist"]').addEventListener("change", ev => {
+    const i = ev.target.dataset.i; if (i === undefined) return;
+    S.ac[+i].on = ev.target.checked; update(S);
+  });
+  q('[data-a="aclist"]').addEventListener("click", ev => {
+    const i = ev.target.dataset.go; if (i === undefined) return;
+    ev.preventDefault();
+    acPlay(S, S.ac[+i].on, Math.max(S.inT, S.ac[+i].start - 2));
+  });
+  q('[data-a="acbefore"]').onclick = () => acPlay(S, false);
+  q('[data-a="acafter"]').onclick = () => acPlay(S, true);
+  const all = on => { for (const c of S.ac) c.on = on; drawAcList(S); update(S); };
+  q('[data-a="acall"]').onclick = () => all(true);
+  q('[data-a="acnone"]').onclick = () => all(false);
+  drawAcList(S);
+}
+
 function captionCheck(c) {
   const chars = c.length, tags = (c.match(/#/g) || []).length, links = (c.match(LINK_RX) || []).length;
   const ok = {}, err = {};
@@ -664,7 +779,8 @@ function update(S) {
     `<b${cls(ck.tags > 30)}>${ck.tags}/30 Hashtags</b> · 🔗 ${ck.links} Link${ck.links === 1 ? "" : "s"}`;
   q('[data-a="threads"]').disabled = !ig;
   const unrendered = S.w.rendered === false;
-  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S);
+  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S);
+  drawAc(S);
   const later = S.p.querySelector('input[value="later"]').checked;
   const errs = plats.filter(p => !ck.ok[p]).map(p => ck.err[p]);
   let why = "";
@@ -694,6 +810,8 @@ async function runTrim(S, path, body) {
     const r = await api("POST", S.url + path, body || null);
     S.w = r.window; S.inT = S.w.start; S.outT = S.w.end;
     S.crop = JSON.parse(JSON.stringify(S.w.crop || S.cropDefault));
+    if (path === "/reset") { S.ac = []; S.acInfo = ""; drawAcList(S); }
+    S.acSkip = false;
     setPreviewSrc(S);
     S.card.dataset.rendered = S.w.rendered === false ? "0" : "1"; markRaw(S.card);
     const cv = S.card.querySelector(":scope > video");
