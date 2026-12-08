@@ -288,6 +288,42 @@ def _cut_graph(vlabel: str, keep: list[tuple[float, float]], audio: bool) -> tup
     return ";".join(g), "[vcut]", "[acut]"
 
 
+def _pieces_graph(pieces: list[dict], audio_keep: list[tuple[float, float]], width: int, height: int,
+                  audio: bool, subs: str | None = None) -> tuple[str, str, str | None]:
+    """Filter graph for a clip whose picture regions change over time.
+
+    pieces: [{"start", "end" (seconds from the start of the input), "layout", "cam",
+    "game", "top"}], in order, without gaps other than cuts. Each piece is trimmed out of
+    the input first (trim keeps the original timestamps, so burnt subtitles still match),
+    gets its own regions, and the results are joined: a hard cut at every change.
+    audio_keep: the kept time ranges; the sound is cut only where the picture is cut,
+    never at a mere change of regions (a fade there would be heard as a dip)."""
+    n = len(pieces)
+    g = [f"[0:v]split={n}" + "".join(f"[pv{i}]" for i in range(n))]
+    for i, pc in enumerate(pieces):
+        trim = f"trim=start={pc['start']:.3f}:end={pc['end']:.3f}"
+        tail = (f",{subs}" if subs else "") + ",setpts=PTS-STARTPTS"
+        if pc.get("layout") == "split":
+            h_top = int(round(height * clamp_top(pc.get("top", 0.5)) / 2)) * 2
+            g.append(f"[pv{i}]{trim},split=2[pa{i}][pb{i}]")
+            g.append(f"[pa{i}]{_box_fill(pc.get('cam'), width, h_top, sharpen=True)}[pt{i}]")
+            g.append(f"[pb{i}]{_box_fill(pc.get('game'), width, height - h_top)}[pg{i}]")
+            g.append(f"[pt{i}][pg{i}]vstack=inputs=2{tail}[pk{i}]")
+        else:
+            g.append(f"[pv{i}]{trim},{_box_fill(pc.get('game'), width, height)}{tail}[pk{i}]")
+    g.append("".join(f"[pk{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcut]")
+    if not audio:
+        return ";".join(g), "[vcut]", None
+    m = len(audio_keep)
+    g.append(f"[0:a]asplit={m}" + "".join(f"[ca{i}]" for i in range(m)))
+    for i, (a, b) in enumerate(audio_keep):
+        fade = 0.008 if (m > 1 and b - a > 0.05) else 0.0
+        fades = (f",afade=t=in:st=0:d={fade},afade=t=out:st={b - a - fade:.3f}:d={fade}" if fade else "")
+        g.append(f"[ca{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS{fades}[cb{i}]")
+    g.append("".join(f"[cb{i}]" for i in range(m)) + f"concat=n={m}:v=0:a=1[acut]")
+    return ";".join(g), "[vcut]", "[acut]"
+
+
 def render_custom(
     source: Path,
     out_path: Path,
@@ -305,6 +341,7 @@ def render_custom(
     title: str = "",
     seek: float | None = None,
     keep: list[tuple[float, float]] | None = None,
+    changes: list[dict] | None = None,
 ) -> Path:
     """Render one clip from an explicit trim window + crop regions (GUI editor).
 
@@ -316,6 +353,9 @@ def render_custom(
     second sits inside `source` when it is a raw piece rather than the whole VOD.
     `keep`: pieces of [start, start + duration] that stay, in VOD seconds (autocut);
     everything between them is cut out. None = the whole window.
+    `changes`: picture regions that take over inside the clip, [{"at": VOD second,
+    "layout", "cam", "game", "top"}]; from `at` on that spec replaces layout/facecam/
+    game/top until the next change. Hard cut, no transition.
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     start = max(0.0, float(start))
@@ -346,7 +386,29 @@ def render_custom(
 
     rel = [(max(0.0, a - start), min(duration, b - start)) for a, b in keep or []]
     rel = [(a, b) for a, b in rel if b - a > 0.02]
-    if rel and not (len(rel) == 1 and rel[0][0] <= 0.02 and rel[0][1] >= duration - 0.02):
+    marks = sorted((c for c in changes or [] if 0.04 < float(c["at"]) - start < duration - 0.04),
+                   key=lambda c: float(c["at"]))
+    if marks:
+        # every kept range is split at the change points; each piece carries the spec valid there
+        specs = [{"layout": layout, "cam": facecam, "game": game, "top": top}] + marks
+        edges = [0.0] + [float(c["at"]) - start for c in marks] + [duration]
+        pieces = []
+        for a, b in rel or [(0.0, duration)]:
+            for i, spec in enumerate(specs):
+                lo, hi = max(a, edges[i]), min(b, edges[i + 1])
+                if hi - lo > 0.04:
+                    pieces.append({"start": lo, "end": hi, "layout": spec.get("layout", layout),
+                                   "cam": spec.get("cam"), "game": spec.get("game"), "top": spec.get("top", 0.5)})
+        if layout == "split":
+            del cmd[-6:]                                  # -filter_complex graph -map v -map 0:a?
+        else:
+            del cmd[-2:]                                  # -vf chain
+        graph, vcut, acut = _pieces_graph(pieces, rel or [(0.0, duration)], width, height, has_audio(source),
+                                          _subtitles_filter(srt_path) if has_subs else None)
+        cmd += ["-filter_complex", graph, "-map", vcut]
+        if acut:
+            cmd += ["-map", acut]
+    elif rel and not (len(rel) == 1 and rel[0][0] <= 0.02 and rel[0][1] >= duration - 0.02):
         # the cut comes last: regions and subtitles are applied on the original timeline
         if layout == "split":
             del cmd[-6:]                                  # -filter_complex graph -map v -map 0:a?

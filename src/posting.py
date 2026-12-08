@@ -134,7 +134,7 @@ _store_lock = threading.Lock()
 
 
 def _empty() -> dict:
-    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None}
+    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None, "crops": None}
 
 
 def is_locked(entry: dict) -> bool:
@@ -306,11 +306,13 @@ def window(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict) -> dic
                 "min": lo, "max": hi, "orig_start": o_start, "orig_end": o_end,
                 "crop": entry.get("crop"),
                 # autocut ranges the rendered clip was made with ([a, b] in VOD seconds)
-                "cuts": (entry.get("cuts") or []) if is_rendered(vod_dir, clip) else []}
+                "cuts": (entry.get("cuts") or []) if is_rendered(vod_dir, clip) else [],
+                # picture regions that take over inside the clip: [{"at": VOD second, ...crop}]
+                "crops": entry.get("crops") or []}
     length = clip_stage.probe_duration(vod_dir / "clips" / clip)
     return {"kind": kind, "mode": "clip", "source": has_source, "raw": False, "rendered": True,
             "start": 0.0, "end": length, "min": 0.0, "max": length, "orig_start": 0.0,
-            "orig_end": length, "crop": None, "cuts": []}
+            "orig_end": length, "crop": None, "cuts": [], "crops": []}
 
 
 LAYOUTS = ("split", "crop")  # split: facecam top / game bottom; crop: game fills 9:16
@@ -343,8 +345,34 @@ def validate_crop(crop: dict) -> dict:
     return out
 
 
+MAX_CROP_CHANGES = 24
+
+
+def validate_crops(changes, start: float, end: float) -> list[dict]:
+    """Region changes as sent by the client → sorted [{"at", ...validated crop}] inside the
+    cut window. A change closer than 0.2 s to the start, the end or another change is
+    refused: a region that is on screen for a few frames is a flicker, not a cut."""
+    if changes in (None, []):
+        return []
+    if not isinstance(changes, list) or len(changes) > MAX_CROP_CHANGES:
+        raise ValueError(f"Bildwechsel: höchstens {MAX_CROP_CHANGES} je Clip")
+    out = []
+    for c in changes:
+        try:
+            at = float(c["at"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Bildwechsel: Zeitmarke fehlt")
+        out.append({"at": round(at, 3), **validate_crop(c)})
+    out.sort(key=lambda c: c["at"])
+    edges = [start] + [c["at"] for c in out] + [end]
+    if any(b - a < 0.2 for a, b in zip(edges, edges[1:])):
+        raise ValueError("Bildwechsel: Zeitmarken liegen zu dicht beieinander oder am Rand des Clips (mindestens 0,2 s)")
+    return out
+
+
 def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, cfg,
-                   facecam, segments, crop: dict | None = None, cuts: list | None = None) -> None:
+                   facecam, segments, crop: dict | None = None, cuts: list | None = None,
+                   changes: list | None = None) -> None:
     from . import autocut
     from . import clip as clip_stage
 
@@ -370,12 +398,13 @@ def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, 
         segments=segments, burn_subtitles=bool(c.get("burn_subtitles", False)),
         title=_moment(clip, moments).get("title", ""),
         keep=autocut.keep_ranges(start, end, cuts) if cuts else None,
+        changes=changes or None,
     )
 
 
 def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict[int, dict],
                cfg: dict, facecam: dict | None, segments, crop: dict | None = None,
-               cuts: list | None = None) -> dict:
+               cuts: list | None = None, crops: list | None = None) -> dict:
     from . import autocut
     from . import clip as clip_stage
 
@@ -398,10 +427,16 @@ def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict
         raise ValueError("Autocut geht nur, solange Rohstück oder Original-Video da sind")
     if cuts and sum(b - a for a, b in autocut.keep_ranges(start, end, cuts)) < MIN_LEN_S:
         raise ValueError(f"Nach dem Autocut bleibt weniger als {MIN_LEN_S:g} s übrig")
+    crops = validate_crops(crops, start, end)
+    if crops and w["mode"] != "source":
+        raise ValueError("Bildwechsel gehen nur, solange Rohstück oder Original-Video da sind")
     if w["mode"] == "source":
         crop = crop or store.get(clip).get("crop")
-        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts)
-        store.update(clip, trim={"mode": "source", "start": start, "end": end}, crop=crop, cuts=cuts or None)
+        if crops and not crop:
+            raise ValueError("Bildwechsel brauchen einen Bildausschnitt für den Anfang des Clips")
+        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts, crops)
+        store.update(clip, trim={"mode": "source", "start": start, "end": end}, crop=crop, cuts=cuts or None,
+                     crops=crops or None)
     else:
         path = vod_dir / "clips" / clip
         backup = vod_dir / "clips" / ".orig" / clip
@@ -432,5 +467,5 @@ def reset_trim(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict,
         os.replace(backup, vod_dir / "clips" / clip)
     else:
         raise ValueError("nichts zurückzusetzen")
-    store.update(clip, trim=None, crop=None, cuts=None)
+    store.update(clip, trim=None, crop=None, cuts=None, crops=None)
     return window(vod_dir, clip, moments, cfg)

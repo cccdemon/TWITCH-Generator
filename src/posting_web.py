@@ -381,7 +381,7 @@ def post_trim(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
         raise HTTPException(400, "start/end fehlen")
     crop = body.get("crop")
     return JSONResponse({"window": _trim_call(posting.apply_trim, vod, clip, start, end, crop=crop,
-                                              cuts=body.get("cuts"))})
+                                              cuts=body.get("cuts"), crops=body.get("crops"))})
 
 
 @router.post("/api/post/{vod}/{clip}/autocut")
