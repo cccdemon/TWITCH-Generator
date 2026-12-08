@@ -432,7 +432,9 @@ async function loadPanel(card, p) {
     const t = S.pv.currentTime + pvOffset(S);
     if (!S.pv.paused && t >= S.outT) S.pv.currentTime = Math.max(0, S.inT - pvOffset(S));
     // "Nachher": jump over the active cuts while playing the original material
-    segFollow(S, t);
+    // while paused the video reports the old position for a moment after a click on the timeline
+    if (!S.pv.paused || Date.now() - (S.curAt || 0) > 800) S.cur = t;
+    segFollow(S, S.cur === undefined ? t : S.cur);
     if (S.acSkip && !S.pv.paused) {
       const c = acActive(S).find(c => t >= c[0] - 0.02 && t < c[1] - 0.05);
       if (c) S.pv.currentTime = Math.max(0, c[1] - pvOffset(S));
@@ -605,7 +607,9 @@ function segFollow(S, t) {
   if (S.q(".cov").style.display !== "none") { layoutCrop(S); drawCrop(S); }
   drawSegs(S);
 }
-function segNow(S) { return S.pv.currentTime + pvOffset(S); }
+// the playhead as the timeline shows it; the video element lags behind a click (or has
+// not loaded yet), so its currentTime is not asked here
+function segNow(S) { return S.cur === undefined ? S.inT : S.cur; }
 function drawSegs(S) {
   const q = S.q, long = S.w.mode === "source", box = q(".sgm"), list = q('[data-a="seglist"]');
   if (!box || !S.segs) return;
@@ -731,6 +735,7 @@ function seek(S, t) {
   let x = t - off;
   if (S.pv.duration) x = Math.min(x, S.pv.duration - 0.05);
   try { S.pv.currentTime = Math.max(0, x); } catch (e) {}
+  S.cur = t; S.curAt = Date.now();
   segFollow(S, t);
   drawTl(S, t);
 }
