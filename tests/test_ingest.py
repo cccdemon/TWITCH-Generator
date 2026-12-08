@@ -124,9 +124,9 @@ def test_upload_is_refused_when_the_disk_cannot_hold_it(client, data, monkeypatc
     assert r.status_code == 507 and "Plattenplatz" in r.json()["detail"]
 
 
-def test_start_page_offers_the_upload(client, data):
 def test_start_page_offers_the_upload_and_the_api_needs_login(client, data):
     from src import web
+    page = client.get("/").text
     assert 'id="drop"' in page and "/api/upload?name=" in page and 'id="upmode"' in page
     assert TestClient(web.app).put("/api/upload", params={"name": "a.mp4"}, content=b"x").status_code == 401
 
