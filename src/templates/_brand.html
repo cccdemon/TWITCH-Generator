@@ -15,11 +15,13 @@
 </a>
 {%- endmacro %}
 
-{#- Header start: lockup, product name, the two places of the app. `here` = index | clips | "" -#}
+{#- Header: lockup, product name, the four areas of the app.
+    `here` = start | clips | jobs | settings | "" -#}
 {% macro bar(base, here="") -%}
 {{ logo(base) }}<span class="rdoc-app">{{ app_name }}</span>
 <nav class="rdoc-nav" aria-label="Bereiche">
-  <a href="{{ base }}/"{% if here == "index" %} class="on" aria-current="page"{% endif %}>Übersicht</a>
-  <a href="{{ base }}/clips"{% if here == "clips" %} class="on" aria-current="page"{% endif %}>Clips</a>
+  {%- for key, href, label in (("start", "/", "Start"), ("clips", "/clips", "Clips"), ("jobs", "/jobs", "Aufträge"), ("settings", "/settings", "Einstellungen")) %}
+  <a href="{{ base }}{{ href }}"{% if here == key %} class="on" aria-current="page"{% endif %}>{{ label }}</a>
+  {%- endfor %}
 </nav>
 {%- endmacro %}

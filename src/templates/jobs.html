@@ -1,0 +1,88 @@
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aufträge — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
+<style>
+  main { max-width:1040px; }
+  .head { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  .head form { margin:0 0 0 auto; }
+  td.acts { white-space:nowrap; text-align:right; }
+  td.acts form { margin-left:6px; }
+  td .meta { display:block; color:var(--mut); font-size:var(--rdoc-caption-size); }
+</style>
+</head>
+<body>
+<header class="rdoc-header">{{ brand.bar(base, "jobs") }}</header>
+<main>
+  {% if message %}<div class="msg" role="status" style="margin-bottom:16px">{{ message }}</div>{% endif %}
+  <div class="head">
+    <h1 class="page-title">Aufträge</h1>
+    <form method="post" action="{{ base }}/jobs/clear" onsubmit="return confirm('Alle abgeschlossenen Aufträge aus der Liste entfernen? Videos und Clips bleiben.')">
+      <button type="submit">Erledigte entfernen</button></form>
+  </div>
+  <p class="page-lead">Immer nur ein Auftrag läuft, die anderen warten. Ein abgebrochener oder fehlgeschlagener Auftrag setzt beim Wiederholen dort fort, wo er stand.</p>
+
+  <table id="jobs">
+    <thead><tr><th>Video</th><th>Zustand</th><th>Gestartet</th><th></th></tr></thead>
+    <tbody>
+      {% for j in jobs %}
+      <tr>
+        <td>{{ job_labels.get(j.id) or j.title or j.vod }}<span class="meta">Auftrag {{ j.id }}{% if j.mode %} · {{ {"engine": "Highlight Engine", "legacy": "bisherige Analyse", "direct": "fertiger Short"}.get(j.mode, j.mode) }}{% endif %}</span></td>
+        <td><span class="st-{{ j.status }}">{{ status_de.get(j.status, j.status) }}</span>{% if j.id in job_etas %}<span class="meta">noch ~{{ (job_etas[j.id] / 60)|round(0, 'ceil')|int }} min</span>{% endif %}{% if j.error %}<span class="meta">{{ j.error }}</span>{% endif %}</td>
+        <td class="muted">{{ j.created[:16]|replace("T", " ") }}</td>
+        <td class="acts">
+          <a class="btn small" href="{{ base }}/jobs/{{ j.id }}">Verlauf</a>
+          {% if j.status in ('queued', 'running') %}
+          <form method="post" action="{{ base }}/jobs/{{ j.id }}/cancel" onsubmit="return confirm('Auftrag abbrechen?')"><button type="submit" class="small">Abbrechen</button></form>
+          {% else %}
+          {% if j.status in ('error', 'cancelled', 'interrupted') %}
+          <form method="post" action="{{ base }}/jobs/{{ j.id }}/retry"><button type="submit" class="small">Wiederholen</button></form>
+          {% endif %}
+          <form method="post" action="{{ base }}/jobs/{{ j.id }}/delete"><button type="submit" class="small">Entfernen</button></form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">Kein Auftrag bisher. Ein Video auf der <a href="{{ base }}/">Startseite</a> hinzufügen.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</main>
+<script>
+const BASE = "{{ base }}";
+const STATUS_DE = {{ status_de|tojson }};
+const MODE_DE = {engine: "Highlight Engine", legacy: "bisherige Analyse", direct: "fertiger Short"};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function row(j) {
+  let act = `<a class="btn small" href="${BASE}/jobs/${j.id}">Verlauf</a>`;
+  if (j.status === 'queued' || j.status === 'running') {
+    act += `<form method="post" action="${BASE}/jobs/${j.id}/cancel" onsubmit="return confirm('Auftrag abbrechen?')"><button type="submit" class="small">Abbrechen</button></form>`;
+  } else {
+    if (['error', 'cancelled', 'interrupted'].includes(j.status))
+      act += `<form method="post" action="${BASE}/jobs/${j.id}/retry"><button type="submit" class="small">Wiederholen</button></form>`;
+    act += `<form method="post" action="${BASE}/jobs/${j.id}/delete"><button type="submit" class="small">Entfernen</button></form>`;
+  }
+  return `<tr><td>${esc(j.label || j.title || j.vod)}<span class="meta">Auftrag ${j.id}${j.mode ? ' · ' + (MODE_DE[j.mode] || j.mode) : ''}</span></td>` +
+    `<td><span class="st-${j.status}">${STATUS_DE[j.status] || j.status}</span>` +
+    (j.eta != null ? `<span class="meta">noch ~${Math.ceil(j.eta / 60)} min</span>` : '') +
+    (j.error ? `<span class="meta">${esc(j.error)}</span>` : '') + `</td>` +
+    `<td class="muted">${esc((j.created || '').slice(0, 16).replace('T', ' '))}</td><td class="acts">${act}</td></tr>`;
+}
+// refresh while something is running or waiting
+async function refresh() {
+  let busy = false;
+  try {
+    const r = await fetch(`${BASE}/api/jobs`); if (!r.ok) return;
+    const jobs = await r.json();
+    busy = jobs.some(j => j.status === 'running' || j.status === 'queued');
+    if (jobs.length) document.querySelector('#jobs tbody').innerHTML = jobs.map(row).join('');
+  } catch (e) {}
+  if (busy) setTimeout(refresh, 3000);
+}
+refresh();
+</script>
+</body>
+</html>

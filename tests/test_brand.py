@@ -98,3 +98,61 @@ def test_product_name_comes_from_the_environment(anon):
     from src import web
     assert web._TEMPLATES.env.globals["app_name"]             # default, or APP_NAME of the deployment
     assert f"RDOC {web._TEMPLATES.env.globals['app_name']}" in anon.get("/login").text
+
+
+# ------------------------------------------------------------ operating concept ----
+@pytest.fixture
+def user(tmp_path, monkeypatch):
+    monkeypatch.setenv("TG_DATA_DIR", str(tmp_path))
+    from src import web
+    c = TestClient(web.app)
+    assert c.post("/login", data={"username": "t", "password": "t"}, follow_redirects=False).status_code == 303
+    return c, tmp_path
+
+
+def test_four_areas_each_with_its_own_page(user):
+    c, _ = user
+    for path, marker in (("/", "Neues Video"), ("/clips", "page-title"), ("/jobs", "Erledigte entfernen"),
+                         ("/settings", "Analyse speichern")):
+        page = c.get(path)
+        assert page.status_code == 200 and marker in page.text, path
+        # the same four entries everywhere, the current one marked
+        assert [x in page.text for x in (">Start<", ">Clips<", ">Aufträge<", ">Einstellungen<")] == [True] * 4
+        assert page.text.count('aria-current="page"') == 1
+
+
+def test_start_page_is_for_adding_a_video_and_nothing_else(user):
+    c, _ = user
+    page = c.get("/").text
+    assert 'id="drop"' in page and 'name="direct_vod"' in page
+    for elsewhere in ('name="POSTER_URL"', 'name="minimum_score"', "/jobs/clear", "/oauth/"):
+        assert elsewhere not in page
+
+
+def test_actions_return_to_the_area_they_belong_to(user, monkeypatch):
+    c, tmp = user
+    from src import web
+    monkeypatch.setattr(web.manager, "submit", lambda *a, **k: None)
+    to = lambda r: r.headers["location"].split("?")[0]                       # noqa: E731
+    assert to(c.post("/jobs", data={"direct_vod": "123456"}, follow_redirects=False)) == "/jobs"
+    assert to(c.post("/jobs", data={}, follow_redirects=False)) == "/"          # nothing chosen: back with a hint
+    assert to(c.post("/jobs/clear", follow_redirects=False)) == "/jobs"
+    assert to(c.post("/settings", data={"POST_HASHTAGS": "#a"}, follow_redirects=False)) == "/settings"
+    assert to(c.post("/engine", data={"mode": "legacy"}, follow_redirects=False)) == "/settings"
+    (tmp / "77").mkdir()
+    assert to(c.post("/vods/77/reprocess", data={"mode": "legacy"}, follow_redirects=False)) == "/jobs"
+
+
+def test_job_states_are_worded_in_german(user):
+    c, _ = user
+    from src import web
+    from src.jobs import Job
+    j = Job(id="zz1", vod="123", no_upload=True, status="interrupted", title="Mein Video", mode="engine")
+    web.manager._jobs[j.id] = j
+    web.manager._order.append(j.id)
+    try:
+        page = c.get("/jobs").text
+        assert "unterbrochen" in page and "Highlight Engine" in page and "Wiederholen" in page
+        assert c.get("/api/jobs").json()[0]["mode"] == "engine"
+    finally:
+        web.manager.delete(j.id)

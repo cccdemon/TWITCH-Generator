@@ -95,9 +95,14 @@ def _source_mb(vod_dir: Path) -> float:
 def _vod_groups() -> list[dict]:
     """VODs with clips OR detected moments (for the editor), newest first."""
     out: list[dict] = []
-    for vod_dir in sorted(data_dir().iterdir(), key=lambda p: p.name, reverse=True):
-        if not vod_dir.is_dir():
-            continue
+    def touched(d: Path) -> float:
+        try:
+            return max((d / f).stat().st_mtime for f in ("moments.json", "info.json") if (d / f).exists())
+        except (OSError, ValueError):
+            return 0.0
+
+    dirs = [d for d in data_dir().iterdir() if d.is_dir() and not d.name.startswith("_")]
+    for vod_dir in sorted(dirs, key=touched, reverse=True):
         n = len(_clip_names(vod_dir))
         has_moments = (vod_dir / "moments.json").exists()
         if n or has_moments:
@@ -108,6 +113,7 @@ def _vod_groups() -> list[dict]:
                 "label": _vod_label(vod_dir.name),
                 "usd": cost["usd"] if cost else None,
                 "src_mb": _source_mb(vod_dir),
+                "kind": "file" if ingest.is_id(vod_dir.name) else "twitch",
             })
     return out
 
@@ -439,10 +445,18 @@ def _write_override(update: dict) -> None:
                  encoding="utf-8")
 
 
-def _render(request: Request, vods=None, message: str | None = None) -> HTMLResponse:
+# Job states as the interface words them. A state is always shown as word plus colour.
+STATUS_DE = {"queued": "wartet", "running": "läuft", "done": "fertig", "error": "Fehler",
+             "interrupted": "unterbrochen", "cancelled": "abgebrochen"}
+_TEMPLATES.env.globals["status_de"] = STATUS_DE
+
+
+def _render(request: Request, vods=None, message: str | None = None, page: str = "index.html") -> HTMLResponse:
+    """The three dashboard pages share one context: index.html (Start: add a video, what is
+    running, what was done last), jobs.html (Aufträge), settings.html (Einstellungen)."""
     return _TEMPLATES.TemplateResponse(
         request,
-        "index.html",
+        page,
         {
             "base": BASE,
             "user": request.session.get("user"),
@@ -468,8 +482,18 @@ def index(request: Request, msg: str | None = None, _: str = Depends(current_use
     return _render(request, message=msg)
 
 
-@app.post("/settings", response_class=HTMLResponse)
-async def update_settings(request: Request, _: str = Depends(current_user)) -> HTMLResponse:
+@app.get("/jobs", response_class=HTMLResponse)
+def jobs_page(request: Request, msg: str | None = None, _: str = Depends(current_user)) -> HTMLResponse:
+    return _render(request, message=msg, page="jobs.html")
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, msg: str | None = None, _: str = Depends(current_user)) -> HTMLResponse:
+    return _render(request, message=msg, page="settings.html")
+
+
+@app.post("/settings")
+async def update_settings(request: Request, _: str = Depends(current_user)) -> RedirectResponse:
     form = await request.form()
     stored = load_settings()
     for key, _label, secret in SETTING_KEYS:
@@ -487,7 +511,7 @@ async def update_settings(request: Request, _: str = Depends(current_user)) -> H
         stored["YOUTUBE_CLIENT_SECRETS"] = str(dest)
 
     save_settings(stored)
-    return _render(request, message="Settings saved.")
+    return RedirectResponse(f"{BASE}/settings?msg=" + quote("Einstellungen gespeichert"), status_code=303)
 
 
 @app.post("/engine")
@@ -512,7 +536,7 @@ def update_engine(mode: str = Form(...), minimum_score: float = Form(70), max_co
         update["llm"] = {"provider": "llamacpp" if mode == "engine" else "ollama"}
     _write_override(update)
     label = "Highlight Engine" if mode == "engine" else "bisherige Analyse"
-    return RedirectResponse(f"{BASE}/?msg=" + quote(f"Analyse für neue Jobs: {label}"), status_code=303)
+    return RedirectResponse(f"{BASE}/settings?msg=" + quote(f"Analyse für neue Aufträge: {label}"), status_code=303)
 
 
 @app.post("/vods", response_class=HTMLResponse)
@@ -520,9 +544,9 @@ def search_vods(request: Request, login: str = Form(...), _: str = Depends(curre
     apply_settings()
     try:
         vods = twitch_stage.get_user_vods(login)
-        msg = f"{len(vods)} VODs for {login}" if vods else f"No VODs for {login}"
+        msg = f"{len(vods)} VODs von {login}" if vods else f"Keine VODs von {login} gefunden"
     except Exception as e:  # noqa: BLE001
-        return _render(request, message=f"VOD lookup failed: {e}")
+        return _render(request, message=f"VOD-Suche fehlgeschlagen: {e}")
     return _render(request, vods=vods, message=msg)
 
 
@@ -536,7 +560,9 @@ async def create_jobs(request: Request, _: str = Depends(current_user)) -> Redir
         selected.append(direct)
     for vod in selected:
         manager.submit(vod, no_upload=no_upload, title=vod)
-    return RedirectResponse(f"{BASE}/", status_code=303)
+    if not selected:
+        return RedirectResponse(f"{BASE}/?msg=" + quote("Kein Video gewählt: Adresse eintragen oder VOD anhaken"), status_code=303)
+    return RedirectResponse(f"{BASE}/jobs", status_code=303)
 
 
 @app.put("/api/upload")
@@ -596,13 +622,13 @@ def reprocess_vod(vod_id: str, mode: str = Form(""), _: str = Depends(current_us
         raise HTTPException(409, "Die Videodatei wurde freigegeben. Bitte neu hochladen.")
     manager.submit(vod_id, no_upload=True, title=_vod_label(vod_id) or vod_id, mode=mode)
     label = {"engine": "Highlight Engine", "legacy": "bisherige Analyse"}.get(mode, "eingestellte Analyse")
-    return RedirectResponse(f"{BASE}/?msg=" + quote(f"Neu verarbeiten gestartet ({label})"), status_code=303)
+    return RedirectResponse(f"{BASE}/jobs?msg=" + quote(f"Neu verarbeiten gestartet ({label})"), status_code=303)
 
 
 @app.post("/jobs/{job_id}/cancel")
 def cancel_job(job_id: str, _: str = Depends(current_user)) -> RedirectResponse:
     manager.cancel(job_id)
-    return RedirectResponse(f"{BASE}/", status_code=303)
+    return RedirectResponse(f"{BASE}/jobs", status_code=303)
 
 
 @app.post("/jobs/{job_id}/retry")
@@ -611,19 +637,19 @@ def retry_job(job_id: str, _: str = Depends(current_user)) -> RedirectResponse:
     if not job:
         raise HTTPException(404, "no such job")
     manager.retry(job_id)
-    return RedirectResponse(f"{BASE}/", status_code=303)
+    return RedirectResponse(f"{BASE}/jobs", status_code=303)
 
 
 @app.post("/jobs/{job_id}/delete")
 def delete_job(job_id: str, _: str = Depends(current_user)) -> RedirectResponse:
     manager.delete(job_id)
-    return RedirectResponse(f"{BASE}/", status_code=303)
+    return RedirectResponse(f"{BASE}/jobs", status_code=303)
 
 
 @app.post("/jobs/clear")
 def clear_jobs(_: str = Depends(current_user)) -> RedirectResponse:
     n = manager.clear_finished()
-    return RedirectResponse(f"{BASE}/?msg=" + quote(f"cleared {n} finished job(s)"), status_code=303)
+    return RedirectResponse(f"{BASE}/jobs?msg=" + quote(f"{n} erledigte Aufträge entfernt"), status_code=303)
 
 
 @app.get("/api/jobs")
@@ -634,7 +660,7 @@ def api_jobs(_: str = Depends(current_user)) -> JSONResponse:
     return JSONResponse([
         {"id": j.id, "vod": j.vod, "title": j.title, "status": j.status,
          "created": j.created, "finished": j.finished, "error": j.error,
-         "eta": etas.get(j.id), "label": labels.get(j.id), "est_cost": costs.get(j.id)}
+         "eta": etas.get(j.id), "label": labels.get(j.id), "est_cost": costs.get(j.id), "mode": j.mode}
         for j in manager.list()
     ])
 
@@ -771,6 +797,7 @@ def clips_vod(request: Request, vod_id: str, msg: str | None = None, _: str = De
         request, "clips_vod.html",
         {
             "base": BASE, "vod": vod_id, "clips": clips, "message": msg, "cat_labels": CAT_LABELS,
+            "kind": "file" if ingest.is_id(vod_id) else "twitch",
             "label": _vod_label(vod_id),
             "usd": cost["usd"] if cost else None,
             "src_mb": _source_mb(data_dir() / vod_id),
@@ -1155,8 +1182,7 @@ def oauth_start(platform: str, request: Request, _: str = Depends(current_user))
     if platform not in oauth.PLATFORMS:
         raise HTTPException(404, "unknown platform")
     if not oauth.configured(platform):
-        return RedirectResponse(
-            f"{BASE}/?msg=" + quote(f"{platform}: set PUBLIC_URL + client id/secret in Settings first"),
+        return RedirectResponse(f"{BASE}/settings?msg=" + quote(f"{platform}: set PUBLIC_URL + client id/secret in Settings first"),
             status_code=303,
         )
     state = _secrets.token_urlsafe(24)
@@ -1184,13 +1210,13 @@ def oauth_callback(
             msg = f"{platform} connected"
         except Exception as e:  # noqa: BLE001
             msg = f"{platform} connect failed: {e}"
-    return RedirectResponse(f"{BASE}/?msg=" + quote(msg), status_code=303)
+    return RedirectResponse(f"{BASE}/settings?msg=" + quote(msg), status_code=303)
 
 
 @app.post("/oauth/{platform}/disconnect")
 def oauth_disconnect(platform: str, _: str = Depends(current_user)) -> RedirectResponse:
     oauth.disconnect(platform)
-    return RedirectResponse(f"{BASE}/?msg=" + quote(f"{platform} disconnected"), status_code=303)
+    return RedirectResponse(f"{BASE}/settings?msg=" + quote(f"{platform} disconnected"), status_code=303)
 
 
 # Middleware order matters: Starlette runs the LAST-added middleware first

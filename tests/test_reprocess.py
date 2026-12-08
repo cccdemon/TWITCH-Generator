@@ -132,7 +132,8 @@ def test_pages_offer_the_button(client, data):
     (data / "4711" / "clips").mkdir(parents=True)
     (data / "4711" / "moments.json").write_text("[]", encoding="utf-8")
     assert "/vods/4711/reprocess" in client.get("/clips/4711").text
-    assert "/vods/4711/reprocess" in client.get("/").text
+    # housekeeping lives on the video page only; lists just open a video
+    assert "/vods/4711/reprocess" not in client.get("/").text and "/clips/4711" in client.get("/").text
 
 
 def test_highlights_of_an_earlier_run_keep_their_details(data):

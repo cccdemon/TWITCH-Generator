@@ -1,0 +1,116 @@
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Einstellungen — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
+<style>
+  main { max-width:900px; }
+  .choice { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); margin:0; color:var(--fg); font-size:var(--rdoc-body-size); }
+  .choice small { color:var(--mut); display:block; }
+  .field label .badge { margin-left:6px; }
+  .acct { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid var(--line); }
+  .acct strong { min-width:110px; }
+  .acct form { margin:0 0 0 auto; } .acct .btn { margin-left:auto; }
+  .note { color:var(--mut); font-size:var(--rdoc-caption-size); line-height:1.4; }
+  .save { margin-top:16px; }
+</style>
+</head>
+<body>
+<header class="rdoc-header">{{ brand.bar(base, "settings") }}</header>
+<main class="stack">
+  <div>
+    <h1 class="page-title">Einstellungen</h1>
+    <p class="page-lead" style="margin:0">Jeder Abschnitt hat seinen eigenen Speichern-Knopf.</p>
+  </div>
+  {% if message %}<div class="msg" role="status">{{ message }}</div>{% endif %}
+
+  {% macro field(s) %}
+  <div class="field">
+    <label for="f-{{ s.key }}">{{ s.label }}
+      {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider != 'anthropic' %}<span class="badge" title="Die Analyse läuft auf dem lokalen Modell ({{ llm_provider }}) und ruft Anthropic nie auf.">nicht benötigt</span>
+      {% elif s.is_set %}<span class="badge set">gesetzt</span>{% else %}<span class="badge">leer</span>{% endif %}
+    </label>
+    {% if s.secret %}
+      <input id="f-{{ s.key }}" type="password" name="{{ s.key }}" autocomplete="off" placeholder="{{ '•••• (leer lassen = behalten)' if s.is_set else 'Wert eingeben' }}">
+    {% elif s.key in ('POST_TEMPLATE', 'POST_HASHTAGS') %}
+      <textarea id="f-{{ s.key }}" name="{{ s.key }}" rows="3">{{ s.value }}</textarea>
+    {% else %}
+      <input id="f-{{ s.key }}" type="text" name="{{ s.key }}" value="{{ s.value }}">
+    {% endif %}
+  </div>
+  {% endmacro %}
+
+  <section class="card" id="analyse">
+    <h2>Analyse</h2>
+    <form method="post" action="{{ base }}/engine">
+      <p class="muted" style="margin:0 0 6px;font-size:var(--rdoc-bodySmall-size)">Womit neue Twitch-VODs nach Clips durchsucht werden. Beim Hochladen und bei „Neu verarbeiten" lässt sich das je Video anders wählen.</p>
+      <label class="choice">
+        <input type="radio" name="mode" value="legacy" {{ 'checked' if engine.mode == 'legacy' }} style="margin-top:6px">
+        <span><strong>Bisherige Analyse</strong>
+          <small>Chat, Lautstärke, Text und Bild zusammen. Findet Spiel-Momente: Tode, Angriffe, Reaktionen. Clips 20–45 s.</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="mode" value="engine" {{ 'checked' if engine.mode == 'engine' }} style="margin-top:6px">
+        <span><strong>Highlight Engine</strong> <span class="badge">im Test</span>
+          <small>Gesprochenes Wort, Bewertung 0–100 je Kategorie, Schnitt an Wortkanten. Clips 15–180 s. Wählt bisher fast nur Erklär-Stellen; Spiel-Momente fallen durch.</small></span>
+      </label>
+      <details style="margin-top:12px"{% if engine.mode == 'engine' %} open{% endif %}>
+        <summary>Schwellen der Highlight Engine</summary>
+        <div class="grid2">
+          <div><label for="e-min">Mindest-Score (0–100)</label>
+            <input id="e-min" type="number" name="minimum_score" min="0" max="100" step="1" value="{{ '%g'|format(engine.minimum_score) }}"></div>
+          <div><label for="e-max">Höchstens Clips pro Video (0 = alle)</label>
+            <input id="e-max" type="number" name="max_count" min="0" max="100" step="1" value="{{ engine.max_count }}"></div>
+          <div><label for="e-chat">Chat-Anteil am Score in % (0 = aus, nur Twitch)</label>
+            <input id="e-chat" type="number" name="chat_weight" min="0" max="50" step="1" value="{{ engine.chat_weight }}"></div>
+        </div>
+      </details>
+      <div class="save"><button type="submit">Analyse speichern</button></div>
+    </form>
+  </section>
+
+  <form method="post" action="{{ base }}/settings" enctype="multipart/form-data" class="stack">
+    <section class="card" id="posten">
+      <h2>Posten über das Handy</h2>
+      <p class="muted" style="margin:0 0 6px;font-size:var(--rdoc-bodySmall-size)">Verbindung zum Handy-Dienst und der Text, den jeder Post als Vorschlag bekommt.</p>
+      <div class="grid2">
+        {% for s in settings if s.key.startswith('POSTER_') %}{{ field(s) }}{% endfor %}
+      </div>
+      {% for s in settings if s.key.startswith('POST_') %}{{ field(s) }}{% endfor %}
+      <p class="note">Platzhalter der Textvorlage: <code>{title}</code> Titel des Clips, <code>{twitch}</code> der Twitch-Link, <code>{hashtags}</code> feste und KI-Hashtags.</p>
+      <div class="save"><button type="submit">Speichern</button></div>
+    </section>
+
+    <section class="card" id="zugaenge">
+      <h2>Zugänge</h2>
+      <p class="muted" style="margin:0 0 6px;font-size:var(--rdoc-bodySmall-size)">Schlüssel für Dienste außerhalb der Box. Gespeicherte Werte werden nicht wieder angezeigt.</p>
+      <div class="grid2">
+        {% for s in settings if not s.key.startswith('POST') %}{{ field(s) }}{% endfor %}
+      </div>
+      <div class="save"><button type="submit">Speichern</button></div>
+    </section>
+  </form>
+
+  <section class="card" id="konten">
+    <h2>Verbundene Konten</h2>
+    <p class="muted" style="margin:0 0 6px;font-size:var(--rdoc-bodySmall-size)">Direkter Upload ohne Handy, je Plattform per Anmeldung. Braucht PUBLIC_URL in .env und die Schlüssel der Plattform unter „Zugänge". TikTok-Uploads landen als Entwurf im TikTok-Postfach.</p>
+    {% for p in platforms %}
+    <div class="acct">
+      <strong>{{ p.label }}</strong>
+      {% if p.connected %}
+        <span class="badge set">verbunden{% if p.account %} · {{ p.account }}{% endif %}</span>
+        <form method="post" action="{{ base }}/oauth/{{ p.platform }}/disconnect"><button type="submit" class="small">Trennen</button></form>
+      {% elif p.configured %}
+        <span class="badge">nicht verbunden</span>
+        <a class="btn small" href="{{ base }}/oauth/{{ p.platform }}/start">Verbinden</a>
+      {% else %}
+        <span class="badge st-running">Schlüssel fehlen</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

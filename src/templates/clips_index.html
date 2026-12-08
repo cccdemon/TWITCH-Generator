@@ -6,69 +6,46 @@
 <title>Clips — RDOC {{ app_name }}</title>
 {{ brand.head(base) }}
 <style>
-  main { max-width:980px; }
-  .vrow { display:flex; gap:10px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .vrow:last-child { border-bottom:0; }
-  .vrow .name { flex:1; min-width:240px; }
-  .vrow form { margin:0; display:inline; }
+  main { max-width:1040px; }
   .msg { margin-bottom:16px; }
 </style>
 </head>
 <body>
 <header class="rdoc-header">{{ brand.bar(base, "clips") }}
-  <span id="progress" class="badge st-running" style="display:none">läuft · Clips erscheinen, sobald sie fertig sind</span>
+  <span class="grow"></span>
+  <span id="progress" class="badge st-running" style="display:none">Auftrag läuft · neue Clips erscheinen von selbst</span>
 </header>
 <main>
-  {% if message %}<div class="msg">{{ message }}</div>{% endif %}
-  <section class="card">
-    <h2>Clips nach Video</h2>
-    <div id="groups">
-    {% if groups %}
-      {% for g in groups %}
-      <div class="vrow">
-        <span class="name"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a><br>
-          <small class="muted">{{ g.count }} Clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · Quelle {{ g.src_mb }} MB{% endif %}{% if g.label %} · ID {{ g.vod }}{% endif %}</small></span>
-        <a class="btn" href="{{ base }}/clips/{{ g.vod }}">Ansehen</a>
-        <a class="btn" href="{{ base }}/edit/{{ g.vod }}">Editor</a>
-        {% if g.src_mb %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" onsubmit="return confirm('Quellvideo ({{ g.src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.')">
-          <button type="submit">{{ g.src_mb }} MB freigeben</button></form>
-        {% endif %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" onsubmit="return confirm('ALLES zu VOD {{ g.vod }} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')">
-          <button type="submit" class="danger">Alles löschen</button></form>
-      </div>
-      {% endfor %}
-    {% else %}
-      <p class="muted">Noch keine Clips. Ein Video in der Übersicht verarbeiten.</p>
-    {% endif %}
+  {% if message %}<div class="msg" role="status">{{ message }}</div>{% endif %}
+  <h1 class="page-title">Clips</h1>
+  <p class="page-lead">Jedes verarbeitete Video mit seinen Clips, das neueste zuerst. Öffnen, um Clips zu schneiden und zu posten.</p>
+  <div class="list" id="groups">
+    {% for g in groups %}
+    <div class="item">
+      <span class="name"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a>
+        <span class="meta">{{ g.count }} Clip{{ "" if g.count == 1 else "s" }} · {{ "eigene Datei" if g.kind == "file" else "Twitch-VOD " ~ g.vod }}{% if g.src_mb %} · Quelle {{ g.src_mb|round|int }} MB auf der Platte{% endif %}</span></span>
+      <span class="acts"><a class="btn" href="{{ base }}/clips/{{ g.vod }}">Öffnen</a></span>
     </div>
-  </section>
+    {% else %}
+    <p class="muted">Noch keine Clips. Ein Video auf der <a href="{{ base }}/">Startseite</a> hinzufügen.</p>
+    {% endfor %}
+  </div>
 </main>
 <script>
 const BASE = "{{ base }}";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function groupRow(g) {
-  const meta = `${g.count} Clip(s)` +
-    (g.usd != null ? ` · $${g.usd.toFixed(2)} Claude` : '') +
-    (g.src_mb ? ` · Quelle ${g.src_mb} MB` : '') +
-    (g.label ? ` · ID ${g.vod}` : '');
-  const free = g.src_mb
-    ? `<form method="post" action="${BASE}/vods/${g.vod}/free" onsubmit="return confirm('Quellvideo (${g.src_mb} MB) und Zwischendateien löschen? Die Clips bleiben.')"><button type="submit">${g.src_mb} MB freigeben</button></form>`
-    : '';
-  const name = esc(g.label || ('VOD ' + g.vod));
-  return `<div class="vrow"><span class="name"><a href="${BASE}/clips/${g.vod}">${name}</a><br>`+
-    `<small class="muted">${meta}</small></span>`+
-    `<a class="btn" href="${BASE}/clips/${g.vod}">Ansehen</a>`+
-    `<a class="btn" href="${BASE}/edit/${g.vod}">Editor</a>${free}`+
-    `<form method="post" action="${BASE}/vods/${g.vod}/delete" onsubmit="return confirm('ALLES zu VOD ${g.vod} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')"><button type="submit" class="danger">Alles löschen</button></form></div>`;
+  const meta = `${g.count} Clip${g.count === 1 ? '' : 's'} · ` + (g.kind === 'file' ? 'eigene Datei' : `Twitch-VOD ${g.vod}`) +
+    (g.src_mb ? ` · Quelle ${Math.round(g.src_mb)} MB auf der Platte` : '');
+  return `<div class="item"><span class="name"><a href="${BASE}/clips/${g.vod}">${esc(g.label || ('VOD ' + g.vod))}</a>` +
+    `<span class="meta">${meta}</span></span><span class="acts"><a class="btn" href="${BASE}/clips/${g.vod}">Öffnen</a></span></div>`;
 }
+// while a job runs, new videos and clips show up without a reload
 async function refresh() {
   try {
     const r = await fetch(`${BASE}/api/clip-groups`); if (!r.ok) return;
     const { busy, groups } = await r.json();
-    document.getElementById('groups').innerHTML = groups.length
-      ? groups.map(groupRow).join('')
-      : '<p class="muted">Noch keine Clips. Ein Video in der Übersicht verarbeiten.</p>';
+    if (groups.length) document.getElementById('groups').innerHTML = groups.map(groupRow).join('');
     document.getElementById('progress').style.display = busy ? '' : 'none';
     if (busy) setTimeout(refresh, 4000);
   } catch (e) {}

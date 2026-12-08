@@ -6,11 +6,9 @@
 <title>{{ label or ("VOD " ~ vod) }} — RDOC {{ app_name }}</title>
 {{ brand.head(base) }}
 <style>
-  .vhead { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
-  .vhead h1 { font-size:var(--rdoc-h3-size); line-height:1.3; flex:1 1 320px; min-width:0; }
-  .vhead form { margin:0; display:flex; gap:6px; }
-  .vhead select { width:auto; padding:8px 10px; }
-  .vmeta { flex-basis:100%; color:var(--mut); font-size:var(--rdoc-bodySmall-size); }
+  .manage { margin-top:32px; border-top:1px solid var(--line); padding-top:10px; }
+  .manage form { margin:0; display:flex; gap:6px; }
+  .manage select { width:auto; padding:8px 10px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:18px; }
   /* Category marking. The kit has no categorical scale; the stripe borrows the hues of
      its measured signal colours (all 4.5:1 or better on Space) and the badge always
@@ -35,24 +33,28 @@
   #filters button { color:var(--mut); padding:6px 12px; }
   #filters button .dot { display:inline-block; width:9px; height:9px; margin-right:7px; }
   #filters button.on { color:var(--fg); border-color:var(--acc2); }
-  .dl { margin-top:4px; display:flex; gap:8px; }
-  .dl form { margin:0; flex:1; }
-  .dl a { flex:1; text-align:center; }
-  .dl button, .dl .btn { width:100%; }
+  /* one clear next step per clip, the rest beside it; wraps instead of leaving the card */
+  .dl { margin-top:6px; display:flex; gap:8px; flex-wrap:wrap; }
+  .dl form { margin:0; flex:1 1 auto; }
+  .dl a, .dl > button { flex:1 1 auto; text-align:center; }
+  .dl form button { width:100%; }
+  .dl .pbtn { flex:1 1 100%; order:-1; border-color:var(--rdoc-steel); }
   /* --- phone posting --- */
   .pstate.done { color:var(--ok); border-color:var(--ok); }
   .pstate.failed, .pstate.partial { color:var(--err); border-color:var(--err); }
   .pstate.queued, .pstate.running { color:var(--warn); border-color:var(--warn); }
-  .clip.open { grid-column:1/-1; display:grid; grid-template-columns:280px 1fr; }
+  .clip.open { grid-column:1/-1; display:grid; grid-template-columns:280px 1fr; grid-template-rows:auto 1fr; align-items:start; }
   .clip.open > video { grid-column:1; grid-row:1; }
   .clip.open > .body { grid-column:1; grid-row:2; }
   .clip.open > .post { grid-column:2; grid-row:1 / span 2; }
   @media (max-width:760px) { .clip.open { display:flex; flex-direction:column; } }
   .post { border-left:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:10px; min-width:0; }
   /* section marks inside the panel: structure, so Patina */
-  .post h4 { margin:8px 0 0; font-family:var(--rdoc-font-mono); font-size:var(--rdoc-label-size); line-height:1.3;
+  .post h4 { margin:14px 0 0; padding-top:14px; border-top:1px solid var(--line); font-family:var(--rdoc-font-mono); font-size:var(--rdoc-label-size); line-height:1.3;
              letter-spacing:var(--rdoc-label-tracking); text-transform:uppercase; font-weight:400; color:var(--acc2); }
-  .post h4 .pnote { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); }
+  .post h4:first-child { margin-top:0; padding-top:0; border-top:0; }
+  .post h4 .n { display:inline-block; min-width:1.6em; padding:1px 6px; margin-right:8px; border:1px solid var(--acc2); text-align:center; }
+  .post h4 .pnote { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); margin-left:6px; }
   .post .pv { width:100%; max-height:360px; display:block; }
   .pvrow { display:flex; gap:12px; align-items:flex-start; }
   .pvwrap { position:relative; flex:1; min-width:0; }
@@ -108,24 +110,9 @@
   <span id="phone" class="badge" title="Handy-Dienst (clip-poster)">Handy …</span>
 </header>
 <main>
-  <div class="vhead">
-    <h1>{{ label or ("VOD " ~ vod) }}</h1>
-    <form method="post" action="{{ base }}/vods/{{ vod }}/reprocess" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
-      <select name="mode" title="Analyse für diesen Lauf">
-        <option value="legacy">bisherige Analyse</option>
-        <option value="engine">Highlight Engine</option>
-      </select>
-      <button type="submit">Neu verarbeiten</button></form>
-    <a class="btn" href="{{ base }}/edit/{{ vod }}">Editor</a>
-    <a class="btn" href="{{ base }}/facecam/{{ vod }}" title="Facecam- und Content-Rahmen für dieses Video festlegen">Bildbereiche</a>
-    {% if src_mb %}
-    <form method="post" action="{{ base }}/vods/{{ vod }}/free" onsubmit="return confirm('Quellvideo ({{ src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.{% if unposted %} Danach können Clips nur noch gekürzt, nicht mehr verlängert werden.{% endif %}')">
-      <button type="submit">{{ src_mb }} MB freigeben</button></form>
-    {% endif %}
-    <form method="post" action="{{ base }}/vods/{{ vod }}/delete" onsubmit="return confirm('ALLES zu VOD {{ vod }} löschen, auch diese Clips? Das lässt sich nicht rückgängig machen.')">
-      <button type="submit" class="danger">Alles löschen</button></form>
-    <div class="vmeta"><span id="count">{{ clips|length }}</span> Clip(s){% if label %} · ID {{ vod }}{% endif %}{% if usd is not none %} · ${{ "%.2f"|format(usd) }} Claude{% endif %}{% if src_mb %} · Quelle {{ src_mb }} MB{% endif %}</div>
-  </div>
+  <p class="rdoc-label" style="margin:0 0 6px"><a class="navlink" href="{{ base }}/clips" style="text-decoration:none;color:inherit">Clips</a> / Video</p>
+  <h1 class="page-title">{{ label or ("VOD " ~ vod) }}</h1>
+  <p class="page-lead"><span id="count">{{ clips|length }}</span> Clip{{ "" if clips|length == 1 else "s" }} · {{ "eigene Datei" if kind == "file" else "Twitch-VOD " ~ vod }}{% if usd %} · ${{ "%.2f"|format(usd) }} Claude{% endif %}{% if src_mb %} · Quelle {{ src_mb|round|int }} MB auf der Platte{% endif %}</p>
   {% if message %}<div class="msg">{{ message }}</div>{% endif %}
   {% if not clips %}<p class="muted" id="empty">Noch keine Clips. Im <a href="{{ base }}/edit/{{ vod }}">Editor</a> lassen sich Clips aus den gefundenen Stellen schneiden.</p>{% endif %}
   <div id="filters"></div>
@@ -138,22 +125,47 @@
         <span>
           {% if c.category %}<span class="badge cat">{{ cat_labels.get(c.category, c.category) }}</span>{% endif %}
           {% if c.hl %}<span class="badge">Engine</span> <span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
-          {% elif c.score is not none %}<span class="badge">Score {{ "%.2f"|format(c.score) }}</span>{% endif %}
+          {% elif c.score is not none and c.category != "clip" %}<span class="badge">Score {{ "%.2f"|format(c.score) }}</span>{% endif %}
         </span>
         {% if c.hl %}
         <span class="scores">Humor {{ "%.0f"|format(c.hl.humor) }} · Wissen {{ "%.0f"|format(c.hl.education) }} · Spannung {{ "%.0f"|format(c.hl.excitement) }}{% if c.hl.audio is not none %} · Ton {{ "%.0f"|format(c.hl.audio) }}{% endif %}{% if c.hl.chat is not none %} · Chat {{ "%.0f"|format(c.hl.chat) }}{% endif %}{% if c.hl.visual is not none %} · Bild {{ "%.0f"|format(c.hl.visual) }}{% endif %}</span>
         <span class="scores">{{ "%.0f"|format(c.hl.duration) }} s · sicher {{ "%.0f"|format(c.hl.confidence) }} · allein verständlich {{ "%.0f"|format(c.hl.standalone) }}</span>
         {% if c.hl.reason %}<span class="muted" style="font-size:12px">{{ c.hl.reason }}</span>{% endif %}
-        {% elif c.audio is not none %}
-        <span class="scores">a={{ "%.2f"|format(c.audio) }} · t={{ "%.2f"|format(c.text) }} · v={{ "%.2f"|format(c.video) }}</span>
+        {% elif c.audio is not none and c.category != "clip" %}
+        <span class="scores">Ton {{ "%.2f"|format(c.audio) }} · Text {{ "%.2f"|format(c.text) }} · Bild {{ "%.2f"|format(c.video) }}</span>
         {% endif %}
-        <span class="muted" style="font-size:12px">{{ c.size_mb }} MB</span>
         <div class="dl"><a class="dlmain btn" href="{{ base }}/clips/{{ vod }}/{{ c.name }}" download="{{ c.name }}">Download</a>
           {% if tiktok and tiktok.connected %}<form method="post" action="{{ base }}/clips/{{ vod }}/{{ c.name }}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='lädt hoch …'"><button type="submit">TikTok</button></form>{% endif %}</div>
       </div>
     </div>
     {% endfor %}
   </div>
+
+  <!-- housekeeping for the whole video: rarely needed, so it is not in the way -->
+  <details class="manage">
+    <summary>Video verwalten</summary>
+    <div class="list">
+      <div class="item"><span class="name">Neu verarbeiten<span class="meta">Sucht das Video noch einmal nach Clips ab. Vorhandene Clips bleiben, neue kommen dazu.</span></span>
+        <span class="acts"><form method="post" action="{{ base }}/vods/{{ vod }}/reprocess" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
+          <select name="mode" aria-label="Analyse für diesen Lauf">
+            <option value="legacy">bisherige Analyse</option>
+            <option value="engine">Highlight Engine</option>
+          </select>
+          <button type="submit">Starten</button></form></span></div>
+      <div class="item"><span class="name">Bildbereiche<span class="meta">Wo Facecam und Inhalt im Bild liegen. Gilt als Startwert für alle Clips dieses Videos.</span></span>
+        <span class="acts"><a class="btn" href="{{ base }}/facecam/{{ vod }}">Festlegen</a></span></div>
+      <div class="item"><span class="name">Editor<span class="meta">Einen Clip frei von Hand aus dem ganzen Video schneiden.</span></span>
+        <span class="acts"><a class="btn" href="{{ base }}/edit/{{ vod }}">Öffnen</a></span></div>
+      {% if src_mb %}
+      <div class="item"><span class="name">Platz freigeben<span class="meta">Löscht das Quellvideo ({{ src_mb|round|int }} MB) und Zwischendateien. Clips und Rohstücke bleiben{% if unposted %}; Clips ohne Rohstück können danach nur noch gekürzt werden{% endif %}.</span></span>
+        <span class="acts"><form method="post" action="{{ base }}/vods/{{ vod }}/free" onsubmit="return confirm('Quellvideo ({{ src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.')">
+          <button type="submit">Freigeben</button></form></span></div>
+      {% endif %}
+      <div class="item"><span class="name">Video löschen<span class="meta">Entfernt alles zu diesem Video, auch die fertigen Clips. Nicht rückgängig zu machen.</span></span>
+        <span class="acts"><form method="post" action="{{ base }}/vods/{{ vod }}/delete" onsubmit="return confirm('ALLES zu diesem Video löschen, auch die Clips? Das lässt sich nicht rückgängig machen.')">
+          <button type="submit" class="danger">Löschen</button></form></span></div>
+    </div>
+  </details>
 </main>
 <script>
 const BASE = "{{ base }}", VOD = "{{ vod }}", TIKTOK = {{ 'true' if tiktok and tiktok.connected else 'false' }};
@@ -197,19 +209,18 @@ function card(c) {
   const h = c.hl, n0 = v => Math.round(v), has = v => v !== null && v !== undefined;
   const tx = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
   const score = h ? `<span class="badge">Engine</span> <span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
-    : has(c.score) ? `<span class="badge">Score ${fmt(c.score)}</span>` : '';
+    : (has(c.score) && c.category !== "clip") ? `<span class="badge">Score ${fmt(c.score)}</span>` : '';
   const scores = h
     ? `<span class="scores">Humor ${n0(h.humor)} · Wissen ${n0(h.education)} · Spannung ${n0(h.excitement)}` +
       (has(h.audio) ? ` · Ton ${n0(h.audio)}` : '') + (has(h.chat) ? ` · Chat ${n0(h.chat)}` : '') +
       (has(h.visual) ? ` · Bild ${n0(h.visual)}` : '') + `</span>` +
       `<span class="scores">${n0(h.duration)} s · sicher ${n0(h.confidence)} · allein verständlich ${n0(h.standalone)}</span>` +
       (h.reason ? `<span class="muted" style="font-size:12px">${tx(h.reason)}</span>` : '')
-    : has(c.audio) ? `<span class="scores">a=${fmt(c.audio)} · t=${fmt(c.text)} · v=${fmt(c.video)}</span>` : '';
+    : (has(c.audio) && c.category !== "clip") ? `<span class="scores">Ton ${fmt(c.audio)} · Text ${fmt(c.text)} · Bild ${fmt(c.video)}</span>` : '';
   el.innerHTML =
     `<video controls preload="metadata" src="${src}"></video>`+
     `<div class="body"><span class="title">${c.title}</span>`+
     `<span>${cat} ${score}</span>${scores}`+
-    `<span class="muted" style="font-size:12px">${c.size_mb} MB</span>`+
     `<div class="dl"><a class="dlmain btn" href="${src}" download="${c.name}">Download</a>`+
     (TIKTOK ? `<form method="post" action="${src}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='lädt hoch …'"><button type="submit">TikTok</button></form>` : '')+
     `</div></div>`;
@@ -302,8 +313,8 @@ function addPost(card) {
   const name = card.dataset.name, st = card.dataset.postStatus || "";
   const dl = card.querySelector(".dl");
   const b = document.createElement("button");
-  b.type = "button"; b.className = "pbtn"; b.textContent = POSTING ? "Posten" : "Schneiden";
-  if (!POSTING) b.title = "Schnitt und Bildbereiche wählen, rendern. Zum Posten den Handy-Dienst in den Settings eintragen.";
+  b.type = "button"; b.className = "pbtn"; b.textContent = POSTING ? "Bearbeiten und posten" : "Bearbeiten";
+  if (!POSTING) b.title = "Schnitt und Bildbereiche wählen, rendern. Zum Posten den Handy-Dienst in den Einstellungen eintragen.";
   markRaw(card);
   b.onclick = () => togglePanel(card);
   dl.appendChild(b);
@@ -316,7 +327,9 @@ function addPost(card) {
 
 function togglePanel(card) {
   const open = card.querySelector(".post");
-  if (open) { open.remove(); card.classList.remove("open"); return; }
+  const pb = card.querySelector(".pbtn");
+  if (open) { open.remove(); card.classList.remove("open"); if (pb) pb.textContent = pb.dataset.label; return; }
+  if (pb) { pb.dataset.label = pb.textContent; pb.textContent = "Schließen"; }
   const p = document.createElement("div");
   p.className = "post"; p.innerHTML = `<span class="pnote">lädt … (KI-Hashtags beim ersten Öffnen)</span>`;
   card.appendChild(p); card.classList.add("open");
@@ -336,25 +349,26 @@ async function loadPanel(card, p) {
   S.ac = (d.window.cuts || []).map(c => ({start: c[0], end: c[1], kind: "applied", text: "im gerenderten Clip", on: true}));
   S.acSkip = false;
   p.innerHTML = `
-    <h4>Schnitt</h4>
+    <h4><span class="n">1</span>Schnitt <span class="pnote">— Anfang und Ende mit den Griffen setzen</span></h4>
     <div class="pvrow">
       <div class="pvwrap"><video class="pv" playsinline preload="metadata"></video>
-        <div class="cov" style="display:none"><div class="cbox game"><span class="tag">Spiel</span><div class="rz"></div></div><div class="cbox cam"><span class="tag">Facecam</span><div class="rz"></div></div></div></div>
+        <div class="cov" style="display:none"><div class="cbox game"><span class="tag">Inhalt</span><div class="rz"></div></div><div class="cbox cam"><span class="tag">Facecam</span><div class="rz"></div></div></div></div>
       <canvas class="mini" width="216" height="384" style="display:none" title="So sieht das Hochformat aus"></canvas>
     </div>
-    <div class="row seg" data-a="croprow" style="display:none">
-      <span class="pnote">Bildausschnitt:</span>
-      <button type="button" class="sec" data-l="split">Facecam oben + Spiel</button>
-      <button type="button" class="sec" data-l="crop">nur Spiel</button>
-      <button type="button" class="sec" data-a="cropdef">Standard</button>
-      <span class="pnote">Rahmen ziehen · Ecke = Größe</span></div>
     <div class="row"><button type="button" class="sec" data-a="play">▶ Vorschau In→Out</button>
       <label title="Griffe rasten im Umkreis von 0,4 s an Satzgrenzen ein (Alt beim Ziehen: aus)"><input type="checkbox" data-a="snap"> an Sätzen einrasten</label>
       <span class="pnote" data-a="pvnote"></span></div>
     <div class="tl"><div class="orig"></div><div class="sel"></div><div class="h" data-h="in" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="h" data-h="out" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="acm"></div><div class="ph"></div></div>
     <canvas class="sig" height="26"></canvas>
     <div class="tinfo"><span data-a="tmin"></span><span data-a="tcur"></span><span data-a="tmax"></span></div>
-    <h4>Autocut <span class="pnote" style="text-transform:none;letter-spacing:0">— Pausen, Füllwörter, doppelte Wörter raus</span></h4>
+    <div data-a="cropsec" style="display:none">
+    <h4><span class="n">2</span>Bild <span class="pnote">— was vom Bild ins Hochformat kommt; Rahmen oben in der Vorschau ziehen, Ecke = Größe</span></h4>
+    <div class="row seg" data-a="croprow" style="margin-top:10px">
+      <button type="button" class="sec" data-l="split">Facecam oben + Inhalt</button>
+      <button type="button" class="sec" data-l="crop">nur Inhalt</button>
+      <button type="button" class="sec" data-a="cropdef">Standard des Videos</button></div>
+    </div>
+    <h4><span class="n">3</span>Autocut <span class="pnote">— optional: Pausen, Füllwörter, doppelte Wörter herausschneiden</span></h4>
     <div class="row">
       <button type="button" class="sec" data-a="acrun">Analysieren</button>
       <label title="Stille, die länger ist, wird auf 0,25 s gekürzt">Pausen ab <input type="number" data-a="acpause" value="0.6" min="0.2" max="5" step="0.1" style="width:58px"> s</label>
@@ -369,13 +383,14 @@ async function loadPanel(card, p) {
       <button type="button" class="sec" data-a="acnone">alle aus</button>
       <span class="pnote" data-a="acnote"></span></div>
     <div class="aclist" data-a="aclist"></div>
-    <div class="row"><button type="button" data-a="render">Fertigen Clip rendern</button>
+    <h4><span class="n">4</span>Rendern <span class="pnote">— erzeugt den fertigen Hochkant-Clip aus Schritt 1 bis 3</span></h4>
+    <div class="row"><button type="button" data-a="render">Clip rendern</button>
       <button type="button" class="sec" data-a="reset">Zurücksetzen</button><span class="pnote" data-a="rnote"></span></div>
-    <h4>Text</h4>
+    <h4><span class="n">5</span>Text</h4>
     <textarea data-a="cap"></textarea>
     <div class="row"><span class="cnt" data-a="cnt"></span><span style="flex:1"></span>
       <button type="button" class="sec" data-a="tags">KI-Tags neu</button></div>
-    <h4>Plattform &amp; Zeit</h4>
+    <h4><span class="n">6</span>Senden <span class="pnote">— wohin und wann</span></h4>
     <div class="row">
       <label><input type="checkbox" data-p="tiktok"> TikTok</label>
       <label><input type="checkbox" data-p="instagram"> Instagram</label>
@@ -523,7 +538,7 @@ function setPreviewSrc(S) {
 // ---------------------------------------------------------------- crop editor
 // Boxes are fractions of the source frame. The facecam box is free: its shape sets
 // `top`, the share of the 1080x1920 output height its cell gets. The game box is
-// locked to the aspect of what is left below it ("nur Spiel" = the whole 9:16).
+// locked to the aspect of what is left below it ("nur Inhalt" = the whole 9:16).
 const OUT_W = 1080, OUT_H = 1920, TOP_MIN = 0.15, TOP_MAX = 0.75;
 function topFor(S, cam) { return Math.max(TOP_MIN, Math.min(TOP_MAX, (OUT_W / OUT_H) * cam.h / (cam.w * srcAspect(S)))); }
 function gameAspect(c) { return c.layout === "split" ? OUT_W / (OUT_H * (1 - c.top)) : OUT_W / OUT_H; }
@@ -568,7 +583,7 @@ function showCrop(S, on) {
   const src = S.w.mode === "source";
   S.q(".cov").style.display = on && src ? "" : "none";
   S.q(".mini").style.display = on && src ? "" : "none";
-  S.q('[data-a="croprow"]').style.display = src ? "" : "none";
+  S.q('[data-a="cropsec"]').style.display = src ? "" : "none";
   if (on && src) { layoutCrop(S); drawCrop(S); }
 }
 function layoutCrop(S) {
@@ -787,7 +802,7 @@ function update(S) {
   else if (later && !q('[data-a="at"]').value) why = "Uhrzeit wählen";
   const send = q('[data-a="send"]');
   send.disabled = !!why || S.busy || !POSTING;
-  send.textContent = dirty && !S.locked ? "erst rendern" : "An Handy senden";
+  send.textContent = dirty && !S.locked ? "erst Schritt 4: rendern" : "An Handy senden";
   q('[data-a="err"]').textContent = (why && why !== "Plattform wählen" && why !== "Text fehlt") ? why : "";
   q('[data-a="render"]').disabled = S.locked || S.busy || !dirty;
   q('[data-a="reset"]').disabled = S.locked || S.busy;

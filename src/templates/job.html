@@ -26,11 +26,12 @@
 </style>
 </head>
 <body>
-<header class="rdoc-header">{{ brand.bar(base) }}</header>
+<header class="rdoc-header">{{ brand.bar(base, "jobs") }}</header>
 <main>
-  <div class="jobhead"><h1>Job {{ job.id }}</h1>
-    <span class="badge st-{{ job.status }}" id="status">{{ job.status }}</span>
-    <span class="muted">{{ job.title or job.vod }}</span></div>
+  <p class="rdoc-label" style="margin:0 0 6px"><a class="navlink" href="{{ base }}/jobs" style="text-decoration:none;color:inherit">Aufträge</a> / Verlauf</p>
+  <div class="jobhead"><h1>{{ job.title or job.vod }}</h1>
+    <span class="badge st-{{ job.status }}" id="status">{{ status_de.get(job.status, job.status) }}</span>
+    <span class="muted">Auftrag {{ job.id }}</span></div>
   <div id="mwrap" hidden>
     <div class="stages" id="stages"></div>
     <div class="metrics">
@@ -50,6 +51,7 @@
 <script>
 const id = "{{ job.id }}";
 const BASE = "{{ base }}";
+const STATUS_DE = {{ status_de|tojson }};
 const STAGES = ["download","extract","signals","analyze","refine","render","upload","done"];
 const $ = (i) => document.getElementById(i);
 const fmtDur = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h}h ${m}m` : m ? `${m}m ${s%60}s` : `${s}s`; };
@@ -62,7 +64,7 @@ async function poll() {
     const log = $('log');
     log.textContent = d.log + (d.error ? `\nERROR: ${d.error}` : '');
     const st = $('status');
-    st.textContent = d.status; st.className = 'badge st-' + d.status;
+    st.textContent = STATUS_DE[d.status] || d.status; st.className = 'badge st-' + d.status;
     if (d.status === 'running' || d.status === 'queued') setTimeout(poll, 2000);
   } catch (e) {}
 }

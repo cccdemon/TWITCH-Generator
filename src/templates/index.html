@@ -3,340 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RDOC {{ app_name }}</title>
+<title>Start — RDOC {{ app_name }}</title>
 {{ brand.head(base) }}
 <style>
-  main { max-width:980px; display:grid; gap:24px; }
-  .vod { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); margin:0; color:var(--fg); font-size:var(--rdoc-body-size); }
-  .vod:last-of-type { border-bottom:0; }
-  .vod small { color:var(--mut); }
-  .vod form { margin:0; }
-  .vod select { width:auto; padding:8px 10px; }
-  #drop { border:1px dashed var(--rdoc-steel); padding:26px; text-align:center; cursor:pointer; }
+  main { max-width:1040px; }
+  #drop { border:1px dashed var(--rdoc-steel); padding:28px 20px; text-align:center; cursor:pointer; }
   #drop.over { border-style:solid; border-color:var(--acc2); }
-  #sysbar b { font-weight:400; color:var(--fg); }
-  h2 .hint { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); color:var(--mut); }
-  .note { color:var(--mut); font-size:var(--rdoc-caption-size); line-height:1.4; }
-  td form { display:inline; margin:0; }
+  #drop small { display:block; margin-top:6px; color:var(--mut); }
+  .uprow { display:grid; grid-template-columns:minmax(0,1fr) 140px minmax(0,1fr); gap:10px; align-items:center; margin:8px 0; font-size:var(--rdoc-bodySmall-size); }
+  .uprow .fn { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .uprow progress { width:100%; }
+  .vodpick { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); margin:0; color:var(--fg); font-size:var(--rdoc-bodySmall-size); }
+  .vodpick small { color:var(--mut); display:block; }
+  .note { color:var(--mut); font-size:var(--rdoc-caption-size); line-height:1.4; margin:8px 0 0; }
 </style>
 </head>
 <body>
-<header class="rdoc-header">{{ brand.bar(base, "index") }}
-  <span id="sysbar" class="rdoc-label" style="display:flex;gap:14px;flex-wrap:wrap" title="Sensoren der Box, alle 5 s aktualisiert"></span>
+<header class="rdoc-header">{{ brand.bar(base, "start") }}
   <span class="grow"></span>
   <span class="muted">{{ user }}</span>
   <a class="navlink" href="{{ base }}/logout">Abmelden</a>
 </header>
-<script>
-(function () {
-  const base = "{{ base }}";
-  const el = document.getElementById('sysbar');
-  const cls = (t, w, b) => t == null ? '' : t >= b ? 'color:var(--err)' : t >= w ? 'color:var(--warn)' : 'color:var(--ok)';
-  async function tick() {
-    try {
-      const r = await fetch(`${base}/api/system`); if (!r.ok) return;
-      const d = await r.json(); const s = d.system || {}; const g = s.gpu || {}, c = s.cpu || {}, m = s.mem || {};
-      const parts = [];
-      if (g.busy_pct != null) {
-        const t = (g.temps || {}); const hot = t.junction ?? t.edge;
-        parts.push(`GPU <b>${g.busy_pct}%</b>` + (hot != null ? ` <span style="${cls(hot, 90, 105)}">${hot}°C</span>` : '') + (g.power_w != null ? ` ${g.power_w} W` : '') + (g.vram_used_gb != null ? ` · VRAM ${g.vram_used_gb}/${g.vram_total_gb} GB` : ''));
-      }
-      if (c.temp_c != null || c.load1 != null) parts.push(`CPU` + (c.temp_c != null ? ` <span style="${cls(c.temp_c, 80, 90)}">${c.temp_c}°C</span>` : '') + (c.load1 != null ? ` · load ${c.load1}` : ''));
-      if (m.total_gb) parts.push(`RAM ${m.used_gb}/${m.total_gb} GB`);
-      const o = d.ollama && d.ollama.models && d.ollama.models[0];
-      if (o) parts.push(`${o.name} loaded (${o.gpu_pct}% GPU)`);
-      el.innerHTML = parts.map(p => `<span>${p}</span>`).join('');
-    } catch (e) {}
-    setTimeout(tick, 5000);
-  }
-  tick();
-})();
-</script>
-<main>
+<main class="stack">
+  {% if message %}<div class="msg" role="status">{{ message }}</div>{% endif %}
+  {% if not users_configured %}<div class="warn">Achtung: Kein Benutzer eingerichtet. USERS in .env setzen (z. B. <code>admin:passwort</code>) und neu starten.</div>{% endif %}
 
-  {% if message %}<div class="msg">{{ message }}</div>{% endif %}
-  {% if not users_configured %}<div class="warn">No USERS configured — set USERS in .env (e.g. <code>admin:password</code>) and restart.</div>{% endif %}
+  <!-- What the box is doing right now. Every entry: label, then the state as a word. -->
+  <div class="strip" aria-label="Zustand der Box">
+    <span>Auftrag <b id="s-job">…</b></span>
+    <span>Handy <b id="s-phone">…</b></span>
+    <span id="s-sys" title="Sensoren der Box, alle 5 s aktualisiert"></span>
+  </div>
 
-  <!-- UPLOAD -->
-  <section class="card" id="upload">
-    <h2>Eigenes Video hochladen <span class="hint">— analysieren, schneiden, posten</span></h2>
-    <div id="drop">
-      <strong>Video-Dateien hierher ziehen</strong> oder klicken zum Auswählen<br>
-      <small class="muted">MP4, MOV, MKV, WebM, TS · mehrere Dateien möglich · keine Größengrenze außer dem freien Plattenplatz{% if free_gb is not none %} ({{ free_gb }} GB frei){% endif %}</small>
-      <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" multiple style="display:none">
-    </div>
-    <div class="row" style="margin-top:12px;align-items:center">
-      <label style="margin:0">Analyse
-        <select id="upmode" style="width:auto">
-          <option value="direct" selected>Fertiger Short — keine Highlight-Suche, ganzes Video ist der Clip</option>
-          <option value="engine">Langes Video: Highlight Engine — Gespräch, Erklärung (Talk, Tutorial, Vlog)</option>
-          <option value="legacy">Langes Video: bisherige Analyse — Spiel-Momente, Reaktionen</option>
-        </select></label>
-    </div>
-    <p class="note" style="margin:8px 0 0">Fertiger Short: nur Transkript (für Untertitel, Tags, Schnittkanten), danach direkt in „Posten" kürzen, betexten und senden.
-      Hochkant-Videos behalten ihr ganzes Bild.</p>
-    <div id="uplist" style="margin-top:10px"></div>
-  </section>
-  <script>
-  (function () {
-    const drop = document.getElementById('drop'), inp = document.getElementById('upfile'),
-          list = document.getElementById('uplist'), mode = document.getElementById('upmode');
-    const queue = []; let busy = false, done = 0;
-    const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-    function add(files) {
-      for (const f of files) {
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:10px;align-items:center;margin:6px 0;font-size:13px';
-        row.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span>` +
-          `<progress max="100" value="0" style="width:180px"></progress><span class="muted st" style="width:230px">wartet</span>`;
-        list.appendChild(row);
-        queue.push({f, row, mode: mode.value});
-      }
-      next();
-    }
-    function next() {
-      if (busy) return;
-      const item = queue.shift();
-      if (!item) { if (done) setTimeout(() => location.reload(), 1200); return; }
-      busy = true;
-      const bar = item.row.querySelector('progress'), st = item.row.querySelector('.st');
-      const xhr = new XMLHttpRequest(), t0 = Date.now();
-      xhr.open('PUT', '{{ base }}/api/upload?name=' + encodeURIComponent(item.f.name) + '&mode=' + item.mode);
-      xhr.upload.onprogress = e => {
-        if (!e.lengthComputable) return;
-        bar.value = 100 * e.loaded / e.total;
-        const mbs = e.loaded / 1e6 / Math.max(1, (Date.now() - t0) / 1000);
-        st.textContent = e.loaded < e.total
-          ? `${Math.round(e.loaded / 1e6)} / ${Math.round(e.total / 1e6)} MB · ${mbs.toFixed(0)} MB/s`
-          : 'wird übernommen ...';
-      };
-      const finish = (ok, text) => {
-        st.textContent = text; st.style.color = ok ? 'var(--ok)' : 'var(--err)';
-        if (ok) done++;
-        busy = false; next();
-      };
-      xhr.onload = () => {
-        if (xhr.status === 200) return finish(true, 'hochgeladen, Job gestartet');
-        let d = xhr.responseText;
-        try { d = JSON.parse(d).detail || d; } catch (e) {}
-        finish(false, 'Fehler ' + xhr.status + ': ' + d);
-      };
-      xhr.onerror = () => finish(false, 'abgebrochen (Verbindung)');
-      st.textContent = 'startet ...';
-      xhr.send(item.f);
-    }
-    drop.addEventListener('click', () => inp.click());
-    inp.addEventListener('change', () => { add(inp.files); inp.value = ''; });
-    for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); });
-    for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); });
-    drop.addEventListener('drop', e => add(e.dataTransfer.files));
-    window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
-  })();
-  </script>
-
-  <!-- CLIPS OVERVIEW -->
+  <!-- The task this page is for: bring a video in. -->
   <section class="card">
-    <h2>Clips <span class="hint">— <a href="{{ base }}/clips">alle Videos</a></span></h2>
-    {% if clip_groups %}
-      {% for g in clip_groups %}
-      <div class="vod" style="align-items:center">
-        <span style="flex:1"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a>
-          <small class="muted">· {{ g.count }} Clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · Quelle {{ g.src_mb }} MB{% endif %}{% if g.label %} · ID {{ g.vod }}{% endif %}</small></span>
-        <a class="btn" href="{{ base }}/clips/{{ g.vod }}">Ansehen</a>
-        <a class="btn" href="{{ base }}/edit/{{ g.vod }}">Editor</a>
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/reprocess" style="margin:0;display:flex;gap:4px" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
-          <select name="mode" title="Analyse für diesen Lauf" style="width:auto;padding:6px 8px">
-            <option value="legacy">bisherige Analyse</option>
-            <option value="engine">Highlight Engine</option>
-          </select>
-          <button type="submit">Neu verarbeiten</button></form>
-        {% if g.src_mb %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" style="margin:0" onsubmit="return confirm('Quellvideo ({{ g.src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.')">
-          <button type="submit">{{ g.src_mb }} MB freigeben</button></form>
-        {% endif %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" style="margin:0" onsubmit="return confirm('ALLES zu VOD {{ g.vod }} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')">
-          <button type="submit" class="danger">Alles löschen</button></form>
-      </div>
-      {% endfor %}
-    {% else %}
-      <p class="muted">Noch keine Clips. Ein Video hochladen oder ein VOD verarbeiten, dann erscheinen sie hier.</p>
-    {% endif %}
-  </section>
-
-  <!-- ANALYSIS -->
-  <section class="card">
-    <h2>Analyse <span class="hint">— gilt für neue Jobs</span></h2>
-    <form method="post" action="{{ base }}/engine">
-      <label class="vod" style="align-items:flex-start">
-        <input type="radio" name="mode" value="legacy" {{ 'checked' if engine.mode == 'legacy' }} style="margin-top:4px">
-        <span><strong>Bisherige Analyse</strong><br>
-          <small class="muted">Chat, Lautstärke, Text und Bild zusammen. Findet Spiel-Momente (Tode, Angriffe, Reaktionen). Clips 20–45 s.</small></span>
-      </label>
-      <label class="vod" style="align-items:flex-start">
-        <input type="radio" name="mode" value="engine" {{ 'checked' if engine.mode == 'engine' }} style="margin-top:4px">
-        <span><strong>Highlight Engine (neu, im Test)</strong><br>
-          <small class="muted">Gesprochenes Wort in Fenstern, Bewertung 0–100 je Kategorie, Schnitt an Wortkanten. Clips 15–180 s.
-          Stand 30.11.: wählt fast nur Erklär-Stellen, Spiel-Momente fallen durch.</small></span>
-      </label>
-      <div class="grid2" style="margin-top:12px">
-        <div><label>Mindest-Score (0–100)
-          <input type="number" name="minimum_score" min="0" max="100" step="1" value="{{ '%g'|format(engine.minimum_score) }}"></label></div>
-        <div><label>Höchstens Clips pro Video (0 = alle)
-          <input type="number" name="max_count" min="0" max="100" step="1" value="{{ engine.max_count }}"></label></div>
-        <div><label>Chat-Anteil am Score in % (0 = aus, nur Twitch)
-          <input type="number" name="chat_weight" min="0" max="50" step="1" value="{{ engine.chat_weight }}"></label></div>
-      </div>
-      <p class="note">Score, Clip-Anzahl und Chat-Anteil wirken nur in der Highlight Engine.
-        Aktives Sprachmodell: {{ engine.provider }}.</p>
-      <button type="submit">Speichern</button>
-    </form>
-  </section>
-
-  <!-- SETTINGS -->
-  <section class="card">
-    <h2>Einstellungen <span class="hint">— Werte aus .env, hier überschreibbar</span></h2>
-    <form method="post" action="{{ base }}/settings" enctype="multipart/form-data">
-      <div class="grid2">
-        {% for s in settings %}
-        <div>
-          <label>{{ s.label }}
-            {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider != 'anthropic' %}<span class="badge" title="config.yaml llm.provider is {{ llm_provider }} — the pipeline runs on the local model and never calls Anthropic">nicht benötigt · Modell läuft lokal ({{ llm_provider }})</span>
-            {% elif s.is_set %}<span class="badge set">gesetzt</span>{% else %}<span class="badge">leer</span>{% endif %}
-          </label>
-          {% if s.secret %}
-            <input type="password" name="{{ s.key }}" placeholder="{{ '•••• (leer lassen = behalten)' if s.is_set else 'Wert eingeben' }}">
-          {% elif s.key in ('POST_TEMPLATE', 'POST_HASHTAGS') %}
-            <textarea name="{{ s.key }}" rows="3" style="width:100%">{{ s.value }}</textarea>
-          {% else %}
-            <input type="text" name="{{ s.key }}" value="{{ s.value }}">
-          {% endif %}
+    <h2>Neues Video</h2>
+    <div class="two">
+      <div id="upload">
+        <h3 class="step"><span class="n">A</span>Datei von diesem Rechner</h3>
+        <div id="drop" role="button" tabindex="0">
+          <strong>Video-Dateien hierher ziehen</strong> oder klicken
+          <small>MP4, MOV, MKV, WebM, TS · mehrere Dateien möglich{% if free_gb is not none %} · {{ free_gb }} GB frei{% endif %}</small>
+          <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" multiple style="display:none">
         </div>
-        {% endfor %}
+        <label for="upmode">Was ist das für ein Video?</label>
+        <select id="upmode">
+          <option value="direct" selected>Fertiger Short — ganzes Video ist der Clip</option>
+          <option value="engine">Langes Video — Gespräch, Erklärung (Highlight Engine)</option>
+          <option value="legacy">Langes Video — Spiel-Momente, Reaktionen (bisherige Analyse)</option>
+        </select>
+        <p class="note">Der Upload startet sofort nach der Auswahl. Fertiger Short: kein Highlight-Suchlauf, nur Transkript für Untertitel, Tags und Schnittkanten.</p>
+        <div id="uplist"></div>
       </div>
-      <div class="row" style="margin-top:16px"><button type="submit">Einstellungen speichern</button></div>
-    </form>
-    <h4 class="label" style="margin:22px 0 6px">Verbundene Konten</h4>
-    <p class="muted" style="margin:0 0 10px;font-size:13px">Anmeldung je Plattform über OAuth. Braucht PUBLIC_URL in .env und Client-Key/-Secret der Plattform oben. TikTok-Uploads landen als Entwurf im TikTok-Postfach (<code>upload.tiktok.mode</code> in config.yaml stellt auf Direct Post um).</p>
-    <div class="row" style="flex-wrap:wrap;gap:10px">
-      {% for p in platforms %}
-      <div class="row" style="gap:8px;align-items:center;border:1px solid var(--line);padding:6px 10px">
-        <strong>{{ p.label }}</strong>
-        {% if p.connected %}
-          <span class="badge set">verbunden{% if p.account %} · {{ p.account }}{% endif %}</span>
-          <form method="post" action="{{ base }}/oauth/{{ p.platform }}/disconnect" style="margin:0">
-            <button type="submit">Trennen</button></form>
-        {% elif p.configured %}
-          <a class="btn" href="{{ base }}/oauth/{{ p.platform }}/start">Verbinden</a>
-        {% else %}
-          <span class="badge st-running">Schlüssel fehlen</span>
-        {% endif %}
+
+      <div>
+        <h3 class="step"><span class="n">B</span>Twitch-VOD</h3>
+        <form method="post" action="{{ base }}/jobs">
+          {% if vods %}
+            {% for v in vods %}
+            <label class="vodpick">
+              <input type="checkbox" name="vod" value="{{ v.url }}" style="margin-top:4px">
+              <span><strong>{{ v.title or v.vod_id }}</strong>
+                <small>{{ v.streamer }} · {{ (v.duration/60)|round(0,'floor')|int }} min · ID {{ v.vod_id }}</small></span>
+            </label>
+            {% endfor %}
+          {% endif %}
+          <label for="direct_vod">VOD-Adresse oder -ID{% if vods %} (zusätzlich, optional){% endif %}</label>
+          <input id="direct_vod" type="text" name="direct_vod" placeholder="https://www.twitch.tv/videos/123456789">
+          <p class="note">Analyse laut Einstellungen: {{ "Highlight Engine" if engine.mode == "engine" else "bisherige Analyse" }}. Auch der Pfad einer Videodatei auf der Box geht hier.</p>
+          <div class="row" style="margin-top:14px">
+            <button type="submit" class="primary">Verarbeitung starten</button>
+            <label class="row" style="margin:0"><input type="checkbox" name="no_upload" checked> nur Clips erzeugen, nichts hochladen</label>
+          </div>
+        </form>
+        <details style="margin-top:16px"{% if vods %} open{% endif %}>
+          <summary>VODs eines Kanals auflisten</summary>
+          <form method="post" action="{{ base }}/vods" class="row">
+            <input type="text" name="login" placeholder="Twitch-Kanal, z. B. justcallmedeimos" style="flex:1" aria-label="Twitch-Kanal">
+            <button type="submit">Auflisten</button>
+          </form>
+          <p class="note">Braucht Twitch Client ID und Secret in den Einstellungen.</p>
+        </details>
       </div>
-      {% endfor %}
     </div>
   </section>
 
-  <!-- VOD SELECTION -->
-  <section class="card">
-    <h2>Twitch-VOD verarbeiten</h2>
-    <form method="post" action="{{ base }}/vods" class="row">
-      <input type="text" name="login" placeholder="Twitch-Kanal, z. B. justcallmedeimos" style="flex:1">
-      <button type="submit">VODs auflisten</button>
-    </form>
-
-    <form method="post" action="{{ base }}/jobs" style="margin-top:16px">
-      {% if vods %}
-        {% for v in vods %}
-        <label class="vod">
-          <input type="checkbox" name="vod" value="{{ v.url }}" style="margin-top:4px">
-          <span><strong>{{ v.title or v.vod_id }}</strong><br>
-            <small>{{ v.streamer }} · {{ (v.duration/60)|round(0,'floor')|int }} min · id {{ v.vod_id }}</small>
-          </span>
-        </label>
-        {% endfor %}
-      {% else %}
-        <p class="muted">Oben einen Kanal suchen oder direkt eine VOD-Adresse eintragen:</p>
-      {% endif %}
-
-      <label style="margin-top:12px">VOD-Adresse oder -ID, oder Pfad einer Videodatei auf der Box (optional)</label>
-      <input type="text" name="direct_vod" placeholder="https://www.twitch.tv/videos/123456789">
-
-      <div class="row" style="margin-top:16px">
-        <label class="row" style="margin:0"><input type="checkbox" name="no_upload"> nur rendern, kein Upload</label>
-        <button type="submit" class="primary">Verarbeitung starten</button>
-      </div>
-    </form>
-  </section>
-
-  <!-- JOBS -->
-  <section class="card">
-    <h2>Jobs
-      <form method="post" action="{{ base }}/jobs/clear" style="display:inline;float:right;margin-top:-4px" onsubmit="return confirm('Alle abgeschlossenen Job-Einträge entfernen?')">
-        <button type="submit" class="small">Erledigte entfernen</button></form>
-    </h2>
-    <table id="jobs">
-      <thead><tr><th>ID</th><th>Video</th><th>Status</th><th>Erstellt</th><th></th></tr></thead>
-      <tbody>
-        {% for j in jobs %}
-        <tr>
-          <td>{{ j.id }}</td>
-          <td>{{ job_labels.get(j.id) or j.title or j.vod }}{% if job_labels.get(j.id) %}<br><small class="muted">ID {{ j.vod }}</small>{% endif %}</td>
-          <td class="st-{{ j.status }}">{{ j.status }}{% if j.id in job_etas %} <small class="muted">~{{ (job_etas[j.id] / 60)|round(0, 'ceil')|int }} min übrig</small>{% endif %}{% if j.id in job_costs %} <small class="muted">~${{ "%.2f"|format(job_costs[j.id]) }}</small>{% endif %}{% if j.error %} <small>({{ j.error }})</small>{% endif %}</td>
-          <td class="muted">{{ j.created }}</td>
-          <td>
-            <a href="{{ base }}/jobs/{{ j.id }}">Log</a>
-            {% if j.status in ('queued', 'running') %}
-            <form method="post" action="{{ base }}/jobs/{{ j.id }}/cancel" style="display:inline">
-              <button type="submit" class="small">Abbrechen</button></form>
-            {% else %}
-            {% if j.status in ('error', 'cancelled', 'interrupted') %}
-            <form method="post" action="{{ base }}/jobs/{{ j.id }}/retry" style="display:inline">
-              <button type="submit" class="small">Wiederholen</button></form>
-            {% endif %}
-            <form method="post" action="{{ base }}/jobs/{{ j.id }}/delete" style="display:inline" onsubmit="return confirm('Job-Eintrag löschen: {{ j.id }}?')">
-              <button type="submit" class="small danger">Löschen</button></form>
-            {% endif %}
-          </td>
-        </tr>
+  <div class="two">
+    <section class="card">
+      <h2>Zuletzt bearbeitet</h2>
+      <div class="list">
+        {% for g in clip_groups[:6] %}
+        <div class="item">
+          <span class="name"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a>
+            <span class="meta">{{ g.count }} Clip{{ "" if g.count == 1 else "s" }} · {{ "eigene Datei" if g.kind == "file" else "Twitch" }}</span></span>
+          <span class="acts"><a class="btn" href="{{ base }}/clips/{{ g.vod }}">Öffnen</a></span>
+        </div>
         {% else %}
-        <tr><td colspan="5" class="muted">No jobs yet.</td></tr>
+        <p class="muted">Noch nichts verarbeitet.</p>
         {% endfor %}
-      </tbody>
-    </table>
-  </section>
+      </div>
+      {% if clip_groups|length > 6 %}<a class="more" href="{{ base }}/clips">Alle {{ clip_groups|length }} Videos</a>{% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Aufträge</h2>
+      <div class="list" id="jobs">
+        {% for j in jobs[:6] %}
+        <div class="item">
+          <span class="name">{{ job_labels.get(j.id) or j.title or j.vod }}
+            <span class="meta"><span class="st-{{ j.status }}">{{ status_de.get(j.status, j.status) }}</span>{% if j.id in job_etas %} · noch ~{{ (job_etas[j.id] / 60)|round(0, 'ceil')|int }} min{% endif %}{% if j.error %} · {{ j.error }}{% endif %}</span></span>
+          <span class="acts"><a class="btn" href="{{ base }}/jobs/{{ j.id }}">Verlauf</a></span>
+        </div>
+        {% else %}
+        <p class="muted">Kein Auftrag bisher.</p>
+        {% endfor %}
+      </div>
+      <a class="more" href="{{ base }}/jobs">Alle Aufträge</a>
+    </section>
+  </div>
 </main>
 
 <script>
 const BASE = "{{ base }}";
-// Light auto-refresh of the jobs table while anything is running.
-async function refresh() {
+const STATUS_DE = {{ status_de|tojson }};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+// ---- upload: starts on selection, one file after the other, each becomes a job
+(function () {
+  const drop = document.getElementById('drop'), inp = document.getElementById('upfile'),
+        list = document.getElementById('uplist'), mode = document.getElementById('upmode');
+  const queue = []; let busy = false, done = 0;
+  function add(files) {
+    for (const f of files) {
+      const row = document.createElement('div');
+      row.className = 'uprow';
+      row.innerHTML = `<span class="fn" title="${esc(f.name)}">${esc(f.name)}</span><progress max="100" value="0"></progress><span class="muted st">wartet</span>`;
+      list.appendChild(row);
+      queue.push({f, row, mode: mode.value});
+    }
+    next();
+  }
+  function next() {
+    if (busy) return;
+    const item = queue.shift();
+    if (!item) { if (done) setTimeout(() => { location.href = BASE + '/jobs'; }, 1200); return; }
+    busy = true;
+    const bar = item.row.querySelector('progress'), st = item.row.querySelector('.st');
+    const xhr = new XMLHttpRequest(), t0 = Date.now();
+    xhr.open('PUT', BASE + '/api/upload?name=' + encodeURIComponent(item.f.name) + '&mode=' + item.mode);
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      bar.value = 100 * e.loaded / e.total;
+      const mbs = e.loaded / 1e6 / Math.max(1, (Date.now() - t0) / 1000);
+      st.textContent = e.loaded < e.total
+        ? `${Math.round(e.loaded / 1e6)} / ${Math.round(e.total / 1e6)} MB · ${mbs.toFixed(0)} MB/s`
+        : 'wird übernommen …';
+    };
+    const finish = (ok, text) => {
+      st.textContent = text; st.className = 'st ' + (ok ? 'st-done' : 'st-error');
+      if (ok) done++;
+      busy = false; next();
+    };
+    xhr.onload = () => {
+      if (xhr.status === 200) return finish(true, 'OK · Auftrag gestartet');
+      let d = xhr.responseText;
+      try { d = JSON.parse(d).detail || d; } catch (e) {}
+      finish(false, 'Fehler ' + xhr.status + ': ' + d);
+    };
+    xhr.onerror = () => finish(false, 'Fehler: Verbindung abgebrochen');
+    st.textContent = 'startet …';
+    xhr.send(item.f);
+  }
+  drop.addEventListener('click', () => inp.click());
+  drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+  inp.addEventListener('change', () => { add(inp.files); inp.value = ''; });
+  for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); });
+  for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); });
+  drop.addEventListener('drop', e => add(e.dataTransfer.files));
+  window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+})();
+
+// ---- status strip
+const cls = (t, w, b) => t == null ? '' : t >= b ? 'st-error' : t >= w ? 'st-running' : 'st-done';
+async function sys() {
+  try {
+    const r = await fetch(`${BASE}/api/system`); if (!r.ok) return;
+    const d = await r.json(); const s = d.system || {}; const g = s.gpu || {}, c = s.cpu || {}, m = s.mem || {};
+    const parts = [];
+    if (g.busy_pct != null) {
+      const t = (g.temps || {}); const hot = t.junction ?? t.edge;
+      parts.push(`GPU <b>${g.busy_pct} %</b>` + (hot != null ? ` <b class="${cls(hot, 90, 105)}">${hot} °C</b>` : ''));
+    }
+    if (c.temp_c != null) parts.push(`CPU <b class="${cls(c.temp_c, 80, 90)}">${c.temp_c} °C</b>`);
+    if (m.total_gb) parts.push(`RAM <b>${m.used_gb}/${m.total_gb} GB</b>`);
+    document.getElementById('s-sys').innerHTML = parts.join(' &nbsp; ');
+  } catch (e) {}
+  setTimeout(sys, 5000);
+}
+async function phone() {
+  const el = document.getElementById('s-phone');
+  try {
+    const r = await fetch(`${BASE}/api/poster/status`); const s = await r.json();
+    if (!s.configured) { el.className = ''; el.innerHTML = `nicht eingerichtet`; }
+    else if (s.busy) { el.className = 'st-running'; el.textContent = 'postet gerade'; }
+    else if (s.online) { el.className = 'st-done'; el.textContent = 'bereit'; }
+    else if (s.online === null) { el.className = 'st-running'; el.textContent = 'beschäftigt'; }
+    else { el.className = 'st-error'; el.textContent = 'nicht erreichbar'; }
+  } catch (e) { el.textContent = 'unbekannt'; }
+  setTimeout(phone, 15000);
+}
+async function jobs() {
+  let busy = false;
   try {
     const r = await fetch(`${BASE}/api/jobs`); if (!r.ok) return;
-    const jobs = await r.json();
-    const busy = jobs.some(j => j.status === 'running' || j.status === 'queued');
-    const tb = document.querySelector('#jobs tbody');
-    tb.innerHTML = jobs.length ? jobs.map(j => {
-      let action;
-      if (j.status === 'queued' || j.status === 'running') {
-        action = `<form method="post" action="${BASE}/jobs/${j.id}/cancel" style="display:inline"><button type="submit" class="small">Abbrechen</button></form>`;
-      } else {
-        const retry = ['error', 'cancelled', 'interrupted'].includes(j.status)
-          ? `<form method="post" action="${BASE}/jobs/${j.id}/retry" style="display:inline"><button type="submit" class="small">Wiederholen</button></form>`
-          : '';
-        action = retry + `<form method="post" action="${BASE}/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('Job-Eintrag löschen: ${j.id}?')"><button type="submit" class="small danger">Löschen</button></form>`;
-      }
-      const eta = (j.eta != null) ? ` <small class="muted">~${Math.ceil(j.eta/60)} min übrig</small>` : '';
-      const cost = (j.est_cost != null) ? ` <small class="muted">~$${j.est_cost.toFixed(2)}</small>` : '';
-      const name = j.label
-        ? `${j.label}<br><small class="muted">ID ${j.vod}</small>`
-        : (j.title || j.vod);
-      return `<tr><td>${j.id}</td><td>${name}</td>`+
-      `<td class="st-${j.status}">${j.status}${eta}${cost}${j.error?` <small>(${j.error})</small>`:''}</td>`+
-      `<td class="muted">${j.created}</td><td><a href="${BASE}/jobs/${j.id}">Log</a> ${action}</td></tr>`;
-    }).join('') : '<tr><td colspan="5" class="muted">No jobs yet.</td></tr>';
-    if (busy) setTimeout(refresh, 3000);
+    const all = await r.json();
+    const run = all.filter(j => j.status === 'running'), wait = all.filter(j => j.status === 'queued');
+    busy = run.length + wait.length > 0;
+    const el = document.getElementById('s-job');
+    if (run.length) {
+      const j = run[0];
+      el.className = 'st-running';
+      el.innerHTML = `läuft · <a href="${BASE}/jobs/${j.id}">${esc(j.label || j.title || j.vod)}</a>` +
+        (j.eta != null ? ` · noch ~${Math.ceil(j.eta / 60)} min` : '') + (wait.length ? ` · ${wait.length} wartet` : '');
+    } else if (wait.length) { el.className = 'st-running'; el.textContent = `${wait.length} wartet`; }
+    else { el.className = ''; el.textContent = 'keiner aktiv'; }
+    document.getElementById('jobs').innerHTML = all.length ? all.slice(0, 6).map(j =>
+      `<div class="item"><span class="name">${esc(j.label || j.title || j.vod)}` +
+      `<span class="meta"><span class="st-${j.status}">${STATUS_DE[j.status] || j.status}</span>` +
+      (j.eta != null ? ` · noch ~${Math.ceil(j.eta / 60)} min` : '') + (j.error ? ` · ${esc(j.error)}` : '') + `</span></span>` +
+      `<span class="acts"><a class="btn" href="${BASE}/jobs/${j.id}">Verlauf</a></span></div>`).join('')
+      : '<p class="muted">Kein Auftrag bisher.</p>';
   } catch (e) {}
+  setTimeout(jobs, busy ? 3000 : 15000);
 }
-refresh();
+sys(); phone(); jobs();
 </script>
 </body>
 </html>

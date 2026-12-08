@@ -53,10 +53,10 @@ def test_cloud_provider_is_left_alone(client, data, monkeypatch, tmp_path):
     assert config.load_config()["llm"]["provider"] == "anthropic"
 
 
-def test_switch_rejects_unknown_modes_and_start_page_shows_the_state(client, data):
+def test_switch_rejects_unknown_modes_and_settings_page_shows_the_state(client, data):
     assert client.post("/engine", data={"mode": "turbo"}).status_code == 400
     client.post("/engine", data={"mode": "engine", "minimum_score": "65"})
-    page = client.get("/").text
+    page = client.get("/settings").text
     assert 'value="engine" checked' in page and 'name="minimum_score"' in page and 'value="65"' in page
 
 
