@@ -92,4 +92,4 @@ def test_legacy_clips_have_no_highlight_block(client, data):
     (work / "clips" / "5_funny_t.mp4").write_bytes(b"x")
     assert client.get("/api/clips/4712").json()["clips"][0]["hl"] is None
     page = client.get("/clips/4712").text
-    assert "score 0.80" in page and 'data-cat="funny" data-src="legacy"' in page and "Humor<" in page
+    assert "Score 0.80" in page and 'data-cat="funny" data-src="legacy"' in page and "Humor<" in page

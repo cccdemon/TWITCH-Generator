@@ -1,49 +1,48 @@
-<!doctype html>
-<html lang="en">
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Job {{ job.id }} — TWITCH-Generator</title>
+<title>Job {{ job.id }} — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
 <style>
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:#0e0e12; color:#e6e6ea; }
-  header { padding:18px 24px; border-bottom:1px solid #2a2a35; display:flex; gap:14px; align-items:center; }
-  a { color:#9146ff; } main { max-width:1100px; margin:0 auto; padding:24px; }
-  pre { background:#11111a; border:1px solid #2a2a35; border-radius:10px; padding:16px; overflow:auto; white-space:pre-wrap; max-height:60vh; }
-  .st-done{color:#3ecf8e} .st-error{color:#ff5470} .st-running{color:#ffcc66} .st-queued{color:#9a9aa8}
-  .muted{color:#9a9aa8}
+  pre { max-height:60vh; }
   .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:18px; }
-  .tile { background:#11111a; border:1px solid #2a2a35; border-radius:10px; padding:12px 14px; min-height:92px; }
-  .tile h4 { margin:0 0 6px; font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#9a9aa8; }
-  .big { font-size:22px; font-weight:600; line-height:1.2; }
-  .sub { font-size:13px; color:#9a9aa8; margin-top:4px; }
-  .ok{color:#3ecf8e} .warn{color:#ffcc66} .bad{color:#ff5470}
+  .tile { border:1px solid var(--line); padding:12px 14px; min-height:92px; }
+  .big { font-size:var(--rdoc-h3-size); line-height:1.3; }
+  .sub { font-size:var(--rdoc-bodySmall-size); color:var(--mut); margin-top:4px; }
+  .warn { border:0; padding:0; color:var(--warn); font-size:inherit; }       /* inline state inside a tile */
   .stages { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 14px; }
-  .stage { padding:4px 10px; border-radius:999px; border:1px solid #2a2a35; font-size:12px; color:#9a9aa8; }
-  .stage.done { border-color:#3ecf8e55; color:#3ecf8e; }
-  .stage.now { border-color:#ffcc66; color:#ffcc66; }
-  .bar { height:6px; background:#1d1d27; border-radius:3px; overflow:hidden; margin-top:8px; }
-  .bar > i { display:block; height:100%; background:#9146ff; width:0; transition:width .4s; }
-  #mwrap[hidden]{display:none}
+  .stage { font-family:var(--rdoc-font-mono); font-size:var(--rdoc-caption-size); letter-spacing:var(--rdoc-label-tracking);
+           text-transform:uppercase; padding:4px 10px; border:1px solid var(--line); color:var(--mut); }
+  .stage.done { border-color:var(--ok); color:var(--ok); }
+  .stage.now { border-color:var(--warn); color:var(--warn); }
+  /* progress is a data series: Patina */
+  .bar { height:6px; background:var(--rdoc-graphite); overflow:hidden; margin-top:8px; }
+  .bar > i { display:block; height:100%; background:var(--acc2); width:0; transition:width .4s; }
+  #mwrap[hidden] { display:none; }
+  .jobhead { display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; margin-bottom:18px; }
+  .jobhead h1 { font-size:var(--rdoc-h3-size); line-height:1.3; }
 </style>
 </head>
 <body>
-<header><a href="{{ base }}/">← back</a><strong>Job {{ job.id }}</strong>
-  <span id="status" class="st-{{ job.status }}">{{ job.status }}</span>
-  <span class="muted">{{ job.title or job.vod }}</span>
-</header>
+<header class="rdoc-header">{{ brand.bar(base) }}</header>
 <main>
+  <div class="jobhead"><h1>Job {{ job.id }}</h1>
+    <span class="badge st-{{ job.status }}" id="status">{{ job.status }}</span>
+    <span class="muted">{{ job.title or job.vod }}</span></div>
   <div id="mwrap" hidden>
     <div class="stages" id="stages"></div>
     <div class="metrics">
-      <div class="tile"><h4>Progress</h4><div class="big" id="m-stage">–</div><div class="sub" id="m-eta"></div><div class="bar"><i id="m-bar"></i></div></div>
-      <div class="tile"><h4>LLM</h4><div class="big" id="m-llm">–</div><div class="sub" id="m-llm-sub"></div></div>
-      <div class="tile"><h4>Speed</h4><div class="big" id="m-toks">–</div><div class="sub" id="m-toks-sub"></div></div>
-      <div class="tile"><h4>Whisper</h4><div class="big" id="m-wh">–</div><div class="sub" id="m-wh-sub"></div></div>
-      <div class="tile"><h4>Vision</h4><div class="big" id="m-vis">–</div><div class="sub" id="m-vis-sub"></div></div>
-      <div class="tile"><h4>GPU · Ollama</h4><div class="big" id="m-gpu">–</div><div class="sub" id="m-gpu-sub"></div></div>
-      <div class="tile"><h4>GPU · Hardware</h4><div class="big" id="m-hw">–</div><div class="sub" id="m-hw-sub"></div><div class="bar"><i id="m-hw-bar"></i></div></div>
-      <div class="tile"><h4>CPU · RAM</h4><div class="big" id="m-sys">–</div><div class="sub" id="m-sys-sub"></div></div>
-      <div class="tile"><h4>Cost</h4><div class="big" id="m-cost">–</div><div class="sub" id="m-cost-sub"></div></div>
+      <div class="tile"><h4 class="label">Fortschritt</h4><div class="big" id="m-stage">–</div><div class="sub" id="m-eta"></div><div class="bar"><i id="m-bar"></i></div></div>
+      <div class="tile"><h4 class="label">Sprachmodell</h4><div class="big" id="m-llm">–</div><div class="sub" id="m-llm-sub"></div></div>
+      <div class="tile"><h4 class="label">Tempo</h4><div class="big" id="m-toks">–</div><div class="sub" id="m-toks-sub"></div></div>
+      <div class="tile"><h4 class="label">Whisper</h4><div class="big" id="m-wh">–</div><div class="sub" id="m-wh-sub"></div></div>
+      <div class="tile"><h4 class="label">Bild</h4><div class="big" id="m-vis">–</div><div class="sub" id="m-vis-sub"></div></div>
+      <div class="tile"><h4 class="label">GPU · Modell</h4><div class="big" id="m-gpu">–</div><div class="sub" id="m-gpu-sub"></div></div>
+      <div class="tile"><h4 class="label">GPU · Hardware</h4><div class="big" id="m-hw">–</div><div class="sub" id="m-hw-sub"></div><div class="bar"><i id="m-hw-bar"></i></div></div>
+      <div class="tile"><h4 class="label">CPU · RAM</h4><div class="big" id="m-sys">–</div><div class="sub" id="m-sys-sub"></div></div>
+      <div class="tile"><h4 class="label">Kosten</h4><div class="big" id="m-cost">–</div><div class="sub" id="m-cost-sub"></div></div>
     </div>
   </div>
   <pre id="log">{{ job.log }}</pre>
@@ -63,7 +62,7 @@ async function poll() {
     const log = $('log');
     log.textContent = d.log + (d.error ? `\nERROR: ${d.error}` : '');
     const st = $('status');
-    st.textContent = d.status; st.className = 'st-' + d.status;
+    st.textContent = d.status; st.className = 'badge st-' + d.status;
     if (d.status === 'running' || d.status === 'queued') setTimeout(poll, 2000);
   } catch (e) {}
 }

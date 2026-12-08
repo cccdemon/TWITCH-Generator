@@ -1,44 +1,74 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>ClipBox</title>
+<title>RDOC ClipBox</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121416">
+<link rel="icon" href="/vod/static/favicon.ico" sizes="32x32">
+<link rel="icon" href="/vod/static/favicon.svg" type="image/svg+xml">
+<!-- RDOC Brandkit v2.3. Self-contained on purpose: this page must render while the app
+     behind /vod/ is down, so the tokens are inline. Only fonts and favicon come from the
+     app's login-free /vod/static/; without it the page falls back to system fonts.
+     Lockup markup = the kit's rdoc/digital/web/logo-inline.html, never redrawn. -->
 <style>
-  :root { --bg:#f0f0f0; --card:#fff; --fg:#151515; --mut:#6a6e73; --line:#d2d2d2; --blue:#0066cc; --green:#3e8635; --red:#c9190b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --card:#212427; --fg:#f0f0f0; --mut:#b8bbbe; --line:#3c3f42; --blue:#73bcf7; --green:#5ba352; --red:#f0561d; } }
+  @font-face { font-family:'Michroma'; font-weight:400; font-display:swap; src:url('/vod/static/fonts/Michroma-Regular.woff2') format('woff2'); }
+  @font-face { font-family:'IBM Plex Sans'; font-weight:400; font-display:swap; src:url('/vod/static/fonts/IBMPlexSans-Regular.woff2') format('woff2'); }
+  @font-face { font-family:'IBM Plex Mono'; font-weight:400; font-display:swap; src:url('/vod/static/fonts/IBMPlexMono-Regular.woff2') format('woff2'); }
+  :root {
+    color-scheme:dark;
+    --space:#121416; --graphite:#2B3135; --steel:#76828D; --offwhite:#F2F2F0; --copper:#C48A4A; --patina:#4FB5B5;
+    --success:#63C271; --error:#EE6E76; --focus:#E0A868;
+    --display:'Michroma','IBM Plex Sans',system-ui,sans-serif;
+    --text:'IBM Plex Sans',system-ui,'Segoe UI',Arial,sans-serif;
+    --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; min-height:100vh; padding:48px 16px; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-  main { max-width:860px; margin:0 auto; }
-  h1 { font-size:28px; line-height:1.2; margin:0; }
-  .lead { color:var(--mut); margin:6px 0 28px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; }
-  a.tile { display:block; padding:18px 20px; background:var(--card); border:1px solid var(--line); border-radius:10px; color:inherit; text-decoration:none; transition:border-color .15s, transform .15s; }
-  a.tile:hover, a.tile:focus-visible { border-color:var(--blue); transform:translateY(-1px); outline:none; }
-  .tile b { display:flex; align-items:center; gap:8px; font-size:17px; }
-  .tile span { display:block; color:var(--mut); font-size:14px; margin-top:4px; }
-  .tile small { display:block; color:var(--blue); font-size:13px; margin-top:10px; }
-  .dot { width:9px; height:9px; border-radius:50%; background:var(--mut); flex:none; }
-  .dot.up { background:var(--green); } .dot.down { background:var(--red); }
-  @media (prefers-reduced-motion: reduce) { a.tile { transition:none; } }
+  body { margin:0; min-height:100vh; background:var(--space); color:var(--offwhite); font:400 1rem/1.6 var(--text); }
+  header { display:flex; align-items:center; gap:20px; min-height:72px; padding:14px 24px; border-bottom:1px solid var(--graphite); }
+  .logo { display:inline-flex; color:var(--offwhite); margin-right:15px; }
+  .logo svg { display:block; width:148px; height:auto; }
+  .app { font:400 1.3125rem/1.3 var(--display); }
+  main { max-width:900px; margin:0 auto; padding:48px 24px; }
+  h1 { font:400 2.125rem/1.15 var(--display); margin:0; overflow-wrap:anywhere; }
+  .lead { color:var(--steel); margin:10px 0 32px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:16px; }
+  a.tile { display:block; padding:20px; border:1px solid var(--graphite); color:inherit; text-decoration:none; }
+  a.tile:hover { border-color:var(--steel); }
+  a.tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+  .label { font:400 .8125rem/1.3 var(--mono); letter-spacing:.07em; text-transform:uppercase; }
+  .tile .path { color:var(--patina); }                 /* structure: Patina */
+  .tile b { display:block; font:400 1.3125rem/1.3 var(--display); margin:10px 0 6px; }
+  .tile span.d { display:block; color:var(--steel); font-size:.875rem; line-height:1.55; }
+  /* State is a word and a colour, never the colour alone. */
+  .state { display:block; margin-top:16px; color:var(--steel); }
+  .state.up { color:var(--success); } .state.down { color:var(--error); }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
+<header>
+  <a class="logo" href="/" aria-label="RDOC">
+    <svg viewBox="0 -10 1020 220" width="148" fill="none" role="img" aria-label="RDOC"><g fill="currentColor" stroke="currentColor" stroke-width="140" stroke-linejoin="round" transform="translate(0 200) scale(0.122 -0.122)"><path d="M185 0V1488H1386Q1662 1488 1768 1400Q1874 1312 1874 1074V953Q1874 805 1809 743Q1744 681 1595 663Q1855 621 1855 375V0H1667V329Q1667 480 1603 534Q1539 589 1362 589H386V0ZM386 753H1346Q1506 753 1589 798Q1673 843 1673 971V1103Q1673 1237 1593 1280Q1514 1324 1316 1324H386Z"/><path transform="translate(2100)" d="M185 0V1488H1388Q1757 1488 1887 1335Q2018 1182 2018 744Q2018 310 1879 155Q1741 0 1381 0ZM386 164H1409Q1649 164 1733 281Q1817 399 1817 662V812Q1817 1104 1736 1214Q1655 1324 1442 1324H386Z"/><path transform="translate(6266)" d="M1754 496H1942V386Q1942 166 1829 75Q1717 -16 1447 -16H691Q403 -16 280 110Q157 237 157 524V964Q157 1251 281 1377Q405 1504 691 1504H1448Q1910 1504 1910 1138V1008H1734V1074Q1734 1223 1662 1281Q1590 1340 1411 1340H707Q518 1340 438 1263Q358 1187 358 1019V471Q358 311 435 229Q512 148 707 148H1410Q1606 148 1680 203Q1754 258 1754 398Z"/></g><g transform="translate(537.5 -10)"><g transform="translate(-66 -66) scale(0.34375)"><path fill="#C48A4A" d="M523.168,192.195 A320 320 0 0 1 784.845,344.8 L682.528,407.5 A200 200 0 0 0 518.98,312.122 Z M795.843,364.24 A320 320 0 0 1 799.614,652.279 L691.759,599.674 A200 200 0 0 0 689.402,419.65 Z M789.128,672 A320 320 0 0 1 657.277,797.122 L602.798,690.201 A200 200 0 0 0 685.205,612 Z M444.124,680 L579.876,680 L631.874,808.699 A320 320 0 0 1 586.703,823.158 L575.497,776.485 A272 272 0 0 0 589.252,772.799 L573.612,720 L450.388,720 L434.748,772.799 A272 272 0 0 0 448.503,776.485 L437.297,823.158 A320 320 0 0 1 392.126,808.699 Z M366.723,797.122 A320 320 0 0 1 234.872,672 L338.795,612 A200 200 0 0 0 421.202,690.201 Z M224.386,652.279 A320 320 0 0 1 228.157,364.24 L334.598,419.65 A200 200 0 0 0 332.241,599.674 Z M239.155,344.8 A320 320 0 0 1 500.832,192.195 L505.02,312.122 A200 200 0 0 0 341.472,407.5 Z"/></g></g></svg>
+  </a>
+  <span class="app">ClipBox</span>
+</header>
 <main>
-  <h1>ClipBox</h1>
+  <h1 id="host">ClipBox</h1>
   <p class="lead">Alle Oberflächen dieser Box. Nur im Heimnetz erreichbar.</p>
   <div class="grid">
-    <a class="tile" href="/vod/" data-probe="/vod/health"><b><i class="dot"></i>Clips</b><span>VODs verarbeiten, Clips schneiden, aufs Handy posten</span><small>/vod/</small></a>
-    <a class="tile" href="/system/clipbox-gpu" data-probe="/system/"><b><i class="dot"></i>Monitor</b><span>GPU, Temperaturen, laufender Job, Modelltempo</span><small>/system/clipbox-gpu</small></a>
-    <a class="tile" href="/system/" data-probe="/system/"><b><i class="dot"></i>System</b><span>Cockpit: Dienste, Logs, Updates, Terminal, Speicher</span><small>/system/</small></a>
+    <a class="tile" href="/vod/" data-probe="/vod/health"><span class="label path">/vod/</span><b>Clips</b><span class="d">Videos verarbeiten, Clips schneiden, aufs Handy posten</span><span class="label state">prüfe …</span></a>
+    <a class="tile" href="/system/clipbox-gpu" data-probe="/system/"><span class="label path">/system/clipbox-gpu</span><b>Monitor</b><span class="d">GPU, Temperaturen, laufender Job, Modelltempo</span><span class="label state">prüfe …</span></a>
+    <a class="tile" href="/system/" data-probe="/system/"><span class="label path">/system/</span><b>System</b><span class="d">Cockpit: Dienste, Logs, Updates, Terminal, Speicher</span><span class="label state">prüfe …</span></a>
   </div>
 </main>
 <script>
-  document.querySelector("h1").textContent = location.hostname;
+  document.getElementById("host").textContent = location.hostname;
   document.querySelectorAll("a[data-probe]").forEach(async (a) => {
-    const dot = a.querySelector(".dot");
-    try { const r = await fetch(a.dataset.probe, { cache: "no-store" }); dot.classList.add(r.status < 500 ? "up" : "down"); }
-    catch (e) { dot.classList.add("down"); }
+    const st = a.querySelector(".state");
+    const set = (up) => { st.classList.add(up ? "up" : "down"); st.textContent = up ? "OK  erreichbar" : "FEHLER  nicht erreichbar"; };
+    try { const r = await fetch(a.dataset.probe, { cache: "no-store" }); set(r.status < 500); }
+    catch (e) { set(false); }
   });
 </script>
 </body>

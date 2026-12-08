@@ -22,6 +22,7 @@ from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request, Upload
 from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
 )
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -55,6 +56,13 @@ from .settings_store import (
 )
 
 _TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+_STATIC = Path(__file__).parent / "static"          # RDOC brand assets: stylesheet, fonts, favicons
+# Product name next to the RDOC lockup ("RDOC <name>", brand guide chapter 14).
+_TEMPLATES.env.globals["app_name"] = os.environ.get("APP_NAME", "").strip() or "TWITCH-Generator"
+try:    # cache key for the stylesheet: changes whenever the file does
+    _TEMPLATES.env.globals["asset_v"] = int((_STATIC / "rdoc.css").stat().st_mtime)
+except OSError:
+    _TEMPLATES.env.globals["asset_v"] = 0
 BASE = root_path()  # external prefix, e.g. "/vod"
 _UPLOAD_RESERVE = 2 * 2**30   # bytes kept free when an upload is accepted
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -301,6 +309,8 @@ app = FastAPI(title="TWITCH-Generator", docs_url=None, redoc_url=None)
 
 from . import posting_web  # noqa: E402 — needs the helpers defined above
 app.include_router(posting_web.router)
+# Login-free on purpose: the login and legal pages need the stylesheet and fonts too.
+app.mount("/static", StaticFiles(directory=str(_STATIC)), name="static")
 
 
 @app.on_event("startup")
@@ -310,7 +320,8 @@ def _startup() -> None:
 
 async def _require_login(request: Request, call_next):
     path = request.url.path  # proxy already stripped BASE; paths are unprefixed
-    if path in ("/login", "/health", "/privacy", "/terms") or request.session.get("user"):
+    if (path in ("/login", "/health", "/privacy", "/terms") or path.startswith("/static/")
+            or request.session.get("user")):
         return await call_next(request)
     if path.startswith("/api"):
         return JSONResponse({"detail": "auth required"}, status_code=401)

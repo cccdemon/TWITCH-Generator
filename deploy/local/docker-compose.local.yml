@@ -18,6 +18,9 @@ services:
     container_name: clipbox-app
     restart: unless-stopped
     env_file: .env
+    environment:
+      # product name next to the RDOC lockup in the web UI
+      APP_NAME: "${APP_NAME:-ClipBox}"
     ports:
       - "9443:9443"
     volumes:

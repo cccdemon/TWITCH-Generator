@@ -1,66 +1,61 @@
-<!doctype html>
-<html lang="en">
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Editor — VOD {{ vod }}</title>
+<title>Editor — {{ label or ("VOD " ~ vod) }} — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
 <style>
-  :root { --bg:#0e0e12; --card:#1a1a22; --line:#2a2a35; --fg:#e6e6ea; --mut:#9a9aa8; --acc:#9146ff; --ok:#3ecf8e; --cam:#3ecf8e; --game:#4aa3ff; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:16px 24px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; }
-  header h1 { font-size:17px; margin:0; } a { color:var(--acc); }
-  main { max-width:1200px; margin:0 auto; padding:20px; display:grid; grid-template-columns:1fr 320px; gap:20px; }
+  main { max-width:1200px; display:grid; grid-template-columns:1fr 320px; gap:20px; }
+  main > h1 { grid-column:1/-1; font-size:var(--rdoc-h3-size); line-height:1.3; }
+  .card { padding:16px; }
+  /* crop frames: facecam = Patina, content = Off White; each carries its name */
+  :root { --cam:var(--acc2); --game:var(--rdoc-offwhite); }
+  input[type=number], #title { width:100%; padding:7px 9px; }
   @media (max-width:900px){ main { grid-template-columns:1fr; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
-  h2 { font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--mut); margin:0 0 10px; }
-  label { display:block; font-size:12px; color:var(--mut); margin:8px 0 3px; }
-  input[type=number]{ width:100%; padding:7px 9px; background:#11111a; border:1px solid var(--line); border-radius:7px; color:var(--fg); }
-  button { background:var(--acc); color:#fff; border:0; padding:9px 13px; border-radius:8px; font-weight:600; cursor:pointer; }
-  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); font-weight:500; }
-  button.sm { padding:6px 10px; font-size:13px; }
-  .stagewrap { position:relative; display:block; width:100%; min-height:280px; line-height:0; background:#000; border-radius:8px; overflow:hidden; }
-  video { width:100%; max-height:70vh; background:#000; display:block; }
+  button.sm { padding:6px 10px; font-size:var(--rdoc-caption-size); }
+  .stagewrap { position:relative; display:block; width:100%; min-height:280px; line-height:0; background:var(--rdoc-space); overflow:hidden; }
+  video { width:100%; max-height:70vh; background:var(--rdoc-space); display:block; }
   #overlay { position:absolute; inset:0; pointer-events:none; }
-  #prev { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center; padding:20px; background:rgba(0,0,0,.72); color:var(--fg); font-size:14px; }
+  #prev { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center; padding:20px; background:rgba(18,20,22,.82); color:var(--fg); font-size:14px; }
   #prev.hidden { display:none; }
   .box { position:absolute; box-sizing:border-box; cursor:move; pointer-events:auto; }
-  .box.cam { border:2px solid var(--cam); background:rgba(62,207,142,.14); }
-  .box.game { border:2px solid var(--game); background:rgba(74,163,255,.10); }
-  .box .h { position:absolute; width:14px; height:14px; right:-7px; bottom:-7px; border-radius:3px; cursor:nwse-resize; }
+  .box.cam { border:2px solid var(--cam); background:rgba(79,181,181,.14); }
+  .box.game { border:2px solid var(--game); background:rgba(242,242,240,.08); }
+  .box .h { position:absolute; width:14px; height:14px; right:-7px; bottom:-7px; cursor:nwse-resize; }
   .box.cam .h { background:var(--cam); } .box.game .h { background:var(--game); }
-  .box .tag { position:absolute; top:0; left:0; font:11px/1.4 system-ui; padding:1px 5px; color:#000; }
+  .box .tag { position:absolute; top:0; left:0; font:var(--rdoc-caption-size)/1.4 var(--rdoc-font-mono); padding:1px 5px; color:var(--rdoc-space); }
   .box.cam .tag { background:var(--cam); } .box.game .tag { background:var(--game); }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .moments { max-height:180px; overflow:auto; display:flex; flex-direction:column; gap:5px; }
-  .m { text-align:left; width:100%; }
-  .muted { color:var(--mut); } code { background:#11111a; padding:1px 5px; border-radius:5px; }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
-  .seg button { background:transparent; border:0; border-radius:0; color:var(--fg); font-weight:500; }
-  .seg button.on { background:var(--acc); color:#fff; }
+  .m { text-align:left; width:100%; text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); font-size:var(--rdoc-bodySmall-size); }
+  .seg { display:inline-flex; gap:6px; }
+
+  .seg button.on { border-color:var(--acc2); color:var(--acc2); }
   #result { margin-top:10px; }
 </style>
 </head>
 <body>
-<header>
-  <a href="{{ base }}/clips/{{ vod }}">← clips</a>
-  <h1>Editor — {{ label or ("VOD " ~ vod) }}</h1>
+<header class="rdoc-header">{{ brand.bar(base, "clips") }}
+  <span class="grow"></span>
+  <a class="navlink" href="{{ base }}/clips/{{ vod }}">Zurück zu den Clips</a>
 </header>
 <main>
+  <h1>Editor — {{ label or ("VOD " ~ vod) }}</h1>
   <!-- LEFT: video + overlay -->
   <section class="card">
     {% if has_source %}
     <div class="stagewrap" id="stage">
       <video id="vid" preload="metadata"></video>
       <div id="overlay">
-        <div class="box game" id="boxGame"><span class="tag">game</span><div class="h"></div></div>
-        <div class="box cam" id="boxCam"><span class="tag">cam</span><div class="h"></div></div>
+        <div class="box game" id="boxGame"><span class="tag">Content</span><div class="h"></div></div>
+        <div class="box cam" id="boxCam"><span class="tag">Facecam</span><div class="h"></div></div>
       </div>
       <div id="prev"></div>
     </div>
     <div class="row" style="margin-top:10px">
-      <button type="button" class="ghost sm" id="play">▶</button>
+      <button type="button" class="sm" id="play">▶</button>
       <input type="range" id="seek" min="0" max="100" step="0.1" value="0" style="flex:1">
       <span class="muted" id="tcur" style="font-variant-numeric:tabular-nums">0:00</span>
     </div>
@@ -77,9 +72,9 @@
   <section class="card" {% if not has_source %}style="opacity:.5;pointer-events:none"{% endif %}>
     <h2>Trim</h2>
     <div class="row">
-      <button type="button" class="ghost sm" id="setIn">Set In ⟼</button>
-      <button type="button" class="ghost sm" id="setOut">⟻ Set Out</button>
-      <button type="button" class="ghost sm" id="preview">▶ In→Out</button>
+      <button type="button" class="sm" id="setIn">In setzen</button>
+      <button type="button" class="sm" id="setOut">Out setzen</button>
+      <button type="button" class="sm" id="preview">▶ In→Out</button>
     </div>
     <div class="grid2" style="margin-top:8px">
       <div><label>In (s)</label><input type="number" id="inS" step="0.1" min="0" value="0"></div>
@@ -89,18 +84,18 @@
 
     <h2 style="margin-top:18px">Layout</h2>
     <div class="seg" id="layout">
-      <button type="button" data-v="split" class="on">Split (cam+game)</button>
-      <button type="button" data-v="crop">Crop (game only)</button>
+      <button type="button" data-v="split" class="on">Facecam oben + Content</button>
+      <button type="button" data-v="crop">nur Content</button>
     </div>
     <p class="muted" style="font-size:12px;margin-top:10px">Drag either box on the video (corner handle resizes).<br>cam <code id="roCam">—</code><br>game <code id="roGame">—</code></p>
 
     <h2 style="margin-top:18px">Options</h2>
     <label class="row" style="color:var(--fg);font-size:14px"><input type="checkbox" id="subs"> burn subtitles</label>
     <label>Title</label>
-    <input type="text" id="title" placeholder="clip title" style="width:100%;padding:7px 9px;background:#11111a;border:1px solid var(--line);border-radius:7px;color:var(--fg)">
+    <input type="text" id="title" placeholder="Titel des Clips">
 
     <div style="margin-top:16px" class="row">
-      <button type="button" id="render">Render clip</button>
+      <button type="button" id="render" class="primary">Clip rendern</button>
       <span id="status" class="muted" style="font-size:13px"></span>
     </div>
     <div id="result"></div>
@@ -109,7 +104,7 @@
     <h2 style="margin-top:18px">Highlights ({{ moments|length }})</h2>
     <div class="moments" id="moments">
       {% for m in moments %}
-      <button type="button" class="ghost sm m" data-s="{{ m.start }}" data-e="{{ m.end }}" data-t="{{ m.title }}">
+      <button type="button" class="sm m" data-s="{{ m.start }}" data-e="{{ m.end }}" data-t="{{ m.title }}">
         {{ "%.0f"|format(m.start) }}s · {{ m.category }} · {{ m.title }}
       </button>
       {% endfor %}
@@ -218,7 +213,7 @@ document.getElementById('render').onclick = async ()=>{
     if(!r.ok){ st.textContent = 'render failed: '+(await r.text()); return; }
     const d = await r.json();
     st.textContent = 'done ✓';
-    res.innerHTML = `<video controls src="${BASE}/clips/${VOD}/${encodeURIComponent(d.name)}?t=${Date.now()}" style="width:100%;border-radius:8px;margin-top:6px"></video>`+
+    res.innerHTML = `<video controls src="${BASE}/clips/${VOD}/${encodeURIComponent(d.name)}?t=${Date.now()}" style="width:100%;margin-top:6px"></video>`+
       `<div class="muted" style="font-size:12px;margin-top:4px">saved as ${d.name} — also in the <a href="${BASE}/clips/${VOD}">clips list</a></div>`;
   } catch(e){ st.textContent = 'error: '+e; }
 };
@@ -251,7 +246,7 @@ async function pollProxy(){
   try {
     const r = await fetch(`${BASE}/proxy/${VOD}/status`); const d = await r.json();
     if(d.state === 'ready'){ clearInterval(pollTimer); loadVideo(); }
-    else if(d.state === 'error'){ clearInterval(pollTimer); prevMsg('Preview build failed:<br><small style="color:var(--mut)">'+(d.detail||'unknown')+'</small><br><button id="retry">Retry</button>'); document.getElementById('retry').onclick = startBuild; }
+    else if(d.state === 'error'){ clearInterval(pollTimer); prevMsg('Vorschau konnte nicht gebaut werden:<br><small style="color:var(--mut)">'+(d.detail||'unknown')+'</small><br><button id="retry">Wiederholen</button>'); document.getElementById('retry').onclick = startBuild; }
   } catch(e) {}
 }
 async function startBuild(){
@@ -260,7 +255,7 @@ async function startBuild(){
   clearInterval(pollTimer); pollTimer = setInterval(pollProxy, 3000);
 }
 if(PROXY_READY){ loadVideo(); }
-else if(HAS_SOURCE){ prevMsg('Editor preview needs a small proxy of this VOD.<br><button id="mk">Prepare preview</button>'); document.getElementById('mk').onclick = startBuild; }
+else if(HAS_SOURCE){ prevMsg('Die Vorschau im Editor braucht eine kleine Kopie dieses Videos.<br><button id="mk">Vorschau vorbereiten</button>'); document.getElementById('mk').onclick = startBuild; }
 else { prevMsg('Source video was deleted (“Free”). Re-process the VOD to edit.'); }
 </script>
 {% endif %}

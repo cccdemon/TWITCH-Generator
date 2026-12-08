@@ -1,51 +1,37 @@
-<!doctype html>
-<html lang="en">
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TWITCH-Generator</title>
+<title>RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
 <style>
-  :root { --bg:#0e0e12; --card:#1a1a22; --line:#2a2a35; --fg:#e6e6ea; --mut:#9a9aa8; --acc:#9146ff; --ok:#3ecf8e; --err:#ff5470; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
-  header h1 { font-size:18px; margin:0; }
-  header .dot { color:var(--acc); }
-  main { max-width:980px; margin:0 auto; padding:24px; display:grid; gap:24px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; }
-  .card h2 { margin:0 0 14px; font-size:15px; letter-spacing:.04em; text-transform:uppercase; color:var(--mut); }
-  label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
-  input[type=text], input[type=password] { width:100%; padding:9px 11px; background:#11111a; border:1px solid var(--line); border-radius:8px; color:var(--fg); }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px 18px; }
-  button { background:var(--acc); color:#fff; border:0; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer; }
-  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
-  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .msg { background:#16223a; border:1px solid #244; color:#bfe; padding:10px 14px; border-radius:8px; }
-  .warn { background:#3a1620; border:1px solid #633; color:#fbc; padding:10px 14px; border-radius:8px; }
-  .badge { font-size:11px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); }
-  .set { color:var(--ok); border-color:#264; } .unset { color:var(--err); border-color:#633; }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
-  .vod { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); }
+  main { max-width:980px; display:grid; gap:24px; }
+  .vod { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); margin:0; color:var(--fg); font-size:var(--rdoc-body-size); }
+  .vod:last-of-type { border-bottom:0; }
   .vod small { color:var(--mut); }
-  a { color:var(--acc); }
-  .st-done{color:var(--ok)} .st-error{color:var(--err)} .st-running{color:#ffcc66} .st-queued{color:var(--mut)} .st-interrupted{color:#ff9966}
-  .muted { color:var(--mut); font-size:13px; }
+  .vod form { margin:0; }
+  .vod select { width:auto; padding:8px 10px; }
+  #drop { border:1px dashed var(--rdoc-steel); padding:26px; text-align:center; cursor:pointer; }
+  #drop.over { border-style:solid; border-color:var(--acc2); }
+  #sysbar b { font-weight:400; color:var(--fg); }
+  h2 .hint { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); color:var(--mut); }
+  .note { color:var(--mut); font-size:var(--rdoc-caption-size); line-height:1.4; }
+  td form { display:inline; margin:0; }
 </style>
 </head>
 <body>
-<header>
-  <span class="dot">●</span><h1>TWITCH-Generator</h1>
-  <span id="sysbar" class="muted" style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-left:12px" title="host sensors, refreshed every 5 s"></span>
-  <span style="flex:1"></span>
+<header class="rdoc-header">{{ brand.bar(base, "index") }}
+  <span id="sysbar" class="rdoc-label" style="display:flex;gap:14px;flex-wrap:wrap" title="Sensoren der Box, alle 5 s aktualisiert"></span>
+  <span class="grow"></span>
   <span class="muted">{{ user }}</span>
-  <a href="{{ base }}/logout" class="muted">logout</a>
+  <a class="navlink" href="{{ base }}/logout">Abmelden</a>
 </header>
 <script>
 (function () {
   const base = "{{ base }}";
   const el = document.getElementById('sysbar');
-  const cls = (t, w, b) => t == null ? '' : t >= b ? 'color:#ff5470' : t >= w ? 'color:#ffcc66' : 'color:#3ecf8e';
+  const cls = (t, w, b) => t == null ? '' : t >= b ? 'color:var(--err)' : t >= w ? 'color:var(--warn)' : 'color:var(--ok)';
   async function tick() {
     try {
       const r = await fetch(`${base}/api/system`); if (!r.ok) return;
@@ -73,8 +59,8 @@
 
   <!-- UPLOAD -->
   <section class="card" id="upload">
-    <h2>Eigenes Video hochladen <small class="muted" style="font-size:13px">— analysieren, schneiden, posten</small></h2>
-    <div id="drop" style="border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;cursor:pointer">
+    <h2>Eigenes Video hochladen <span class="hint">— analysieren, schneiden, posten</span></h2>
+    <div id="drop">
       <strong>Video-Dateien hierher ziehen</strong> oder klicken zum Auswählen<br>
       <small class="muted">MP4, MOV, MKV, WebM, TS · mehrere Dateien möglich · keine Größengrenze außer dem freien Plattenplatz{% if free_gb is not none %} ({{ free_gb }} GB frei){% endif %}</small>
       <input type="file" id="upfile" accept="video/*,.mkv,.ts,.flv" multiple style="display:none">
@@ -87,7 +73,7 @@
           <option value="legacy">Langes Video: bisherige Analyse — Spiel-Momente, Reaktionen</option>
         </select></label>
     </div>
-    <p class="muted" style="font-size:12px;margin:8px 0 0">Fertiger Short: nur Transkript (für Untertitel, Tags, Schnittkanten), danach direkt in „📱 Posten" kürzen, betexten und senden.
+    <p class="note" style="margin:8px 0 0">Fertiger Short: nur Transkript (für Untertitel, Tags, Schnittkanten), danach direkt in „Posten" kürzen, betexten und senden.
       Hochkant-Videos behalten ihr ganzes Bild.</p>
     <div id="uplist" style="margin-top:10px"></div>
   </section>
@@ -125,7 +111,7 @@
           : 'wird übernommen ...';
       };
       const finish = (ok, text) => {
-        st.textContent = text; st.style.color = ok ? '#8fe3b8' : '#fbc';
+        st.textContent = text; st.style.color = ok ? 'var(--ok)' : 'var(--err)';
         if (ok) done++;
         busy = false; next();
       };
@@ -141,8 +127,8 @@
     }
     drop.addEventListener('click', () => inp.click());
     inp.addEventListener('change', () => { add(inp.files); inp.value = ''; });
-    for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--acc)'; });
-    for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--line)'; });
+    for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); });
+    for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); });
     drop.addEventListener('drop', e => add(e.dataTransfer.files));
     window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
   })();
@@ -150,36 +136,36 @@
 
   <!-- CLIPS OVERVIEW -->
   <section class="card">
-    <h2>Clips <a href="{{ base }}/clips" class="muted" style="font-size:13px">— open clips page →</a></h2>
+    <h2>Clips <span class="hint">— <a href="{{ base }}/clips">alle Videos</a></span></h2>
     {% if clip_groups %}
       {% for g in clip_groups %}
       <div class="vod" style="align-items:center">
         <span style="flex:1"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a>
-          <small class="muted">· {{ g.count }} clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · source {{ g.src_mb }} MB{% endif %}{% if g.label %} · id {{ g.vod }}{% endif %}</small></span>
-        <a href="{{ base }}/clips/{{ g.vod }}"><button type="button" class="ghost">View</button></a>
-        <a href="{{ base }}/edit/{{ g.vod }}"><button type="button" class="ghost">✂ Edit</button></a>
+          <small class="muted">· {{ g.count }} Clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · Quelle {{ g.src_mb }} MB{% endif %}{% if g.label %} · ID {{ g.vod }}{% endif %}</small></span>
+        <a class="btn" href="{{ base }}/clips/{{ g.vod }}">Ansehen</a>
+        <a class="btn" href="{{ base }}/edit/{{ g.vod }}">Editor</a>
         <form method="post" action="{{ base }}/vods/{{ g.vod }}/reprocess" style="margin:0;display:flex;gap:4px" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
           <select name="mode" title="Analyse für diesen Lauf" style="width:auto;padding:6px 8px">
             <option value="legacy">bisherige Analyse</option>
             <option value="engine">Highlight Engine</option>
           </select>
-          <button type="submit" class="ghost">↻ Neu verarbeiten</button></form>
+          <button type="submit">Neu verarbeiten</button></form>
         {% if g.src_mb %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" style="margin:0" onsubmit="return confirm('Delete the {{ g.src_mb }} MB source video + intermediates? Clips are kept.')">
-          <button type="submit" class="ghost">Free {{ g.src_mb }} MB</button></form>
+        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" style="margin:0" onsubmit="return confirm('Quellvideo ({{ g.src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.')">
+          <button type="submit">{{ g.src_mb }} MB freigeben</button></form>
         {% endif %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" style="margin:0" onsubmit="return confirm('Delete EVERYTHING for VOD {{ g.vod }}, including rendered clips? This cannot be undone.')">
-          <button type="submit" class="ghost" style="border-color:#633;color:#fbc">Delete all</button></form>
+        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" style="margin:0" onsubmit="return confirm('ALLES zu VOD {{ g.vod }} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')">
+          <button type="submit" class="danger">Alles löschen</button></form>
       </div>
       {% endfor %}
     {% else %}
-      <p class="muted">No clips yet — process a VOD below, they appear here when done.</p>
+      <p class="muted">Noch keine Clips. Ein Video hochladen oder ein VOD verarbeiten, dann erscheinen sie hier.</p>
     {% endif %}
   </section>
 
   <!-- ANALYSIS -->
   <section class="card">
-    <h2>Analyse <small class="muted" style="font-size:13px">— gilt für neue Jobs</small></h2>
+    <h2>Analyse <span class="hint">— gilt für neue Jobs</span></h2>
     <form method="post" action="{{ base }}/engine">
       <label class="vod" style="align-items:flex-start">
         <input type="radio" name="mode" value="legacy" {{ 'checked' if engine.mode == 'legacy' }} style="margin-top:4px">
@@ -200,7 +186,7 @@
         <div><label>Chat-Anteil am Score in % (0 = aus, nur Twitch)
           <input type="number" name="chat_weight" min="0" max="50" step="1" value="{{ engine.chat_weight }}"></label></div>
       </div>
-      <p class="muted" style="font-size:12px">Score, Clip-Anzahl und Chat-Anteil wirken nur in der Highlight Engine.
+      <p class="note">Score, Clip-Anzahl und Chat-Anteil wirken nur in der Highlight Engine.
         Aktives Sprachmodell: {{ engine.provider }}.</p>
       <button type="submit">Speichern</button>
     </form>
@@ -208,17 +194,17 @@
 
   <!-- SETTINGS -->
   <section class="card">
-    <h2>Settings (.env values)</h2>
+    <h2>Einstellungen <span class="hint">— Werte aus .env, hier überschreibbar</span></h2>
     <form method="post" action="{{ base }}/settings" enctype="multipart/form-data">
       <div class="grid2">
         {% for s in settings %}
         <div>
           <label>{{ s.label }}
-            {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider != 'anthropic' %}<span class="badge" title="config.yaml llm.provider is {{ llm_provider }} — the pipeline runs on the local model and never calls Anthropic">nicht benötigt (provider: {{ llm_provider }})</span>
-            {% elif s.is_set %}<span class="badge set">set</span>{% else %}<span class="badge unset">empty</span>{% endif %}
+            {% if s.key == 'ANTHROPIC_API_KEY' and llm_provider != 'anthropic' %}<span class="badge" title="config.yaml llm.provider is {{ llm_provider }} — the pipeline runs on the local model and never calls Anthropic">nicht benötigt · Modell läuft lokal ({{ llm_provider }})</span>
+            {% elif s.is_set %}<span class="badge set">gesetzt</span>{% else %}<span class="badge">leer</span>{% endif %}
           </label>
           {% if s.secret %}
-            <input type="password" name="{{ s.key }}" placeholder="{{ '•••• (leave blank to keep)' if s.is_set else 'enter value' }}">
+            <input type="password" name="{{ s.key }}" placeholder="{{ '•••• (leer lassen = behalten)' if s.is_set else 'Wert eingeben' }}">
           {% elif s.key in ('POST_TEMPLATE', 'POST_HASHTAGS') %}
             <textarea name="{{ s.key }}" rows="3" style="width:100%">{{ s.value }}</textarea>
           {% else %}
@@ -227,22 +213,22 @@
         </div>
         {% endfor %}
       </div>
-      <div class="row" style="margin-top:16px"><button type="submit">Save settings</button></div>
+      <div class="row" style="margin-top:16px"><button type="submit">Einstellungen speichern</button></div>
     </form>
-    <h3 style="margin:18px 0 6px">Connected accounts</h3>
-    <p class="muted" style="margin:0 0 10px;font-size:13px">OAuth per platform. Needs PUBLIC_URL in .env and the platform's client key/secret above. TikTok uploads land as drafts in your TikTok inbox (set <code>upload.tiktok.mode</code> in config.yaml for Direct Post).</p>
+    <h4 class="label" style="margin:22px 0 6px">Verbundene Konten</h4>
+    <p class="muted" style="margin:0 0 10px;font-size:13px">Anmeldung je Plattform über OAuth. Braucht PUBLIC_URL in .env und Client-Key/-Secret der Plattform oben. TikTok-Uploads landen als Entwurf im TikTok-Postfach (<code>upload.tiktok.mode</code> in config.yaml stellt auf Direct Post um).</p>
     <div class="row" style="flex-wrap:wrap;gap:10px">
       {% for p in platforms %}
-      <div class="row" style="gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 10px">
+      <div class="row" style="gap:8px;align-items:center;border:1px solid var(--line);padding:6px 10px">
         <strong>{{ p.label }}</strong>
         {% if p.connected %}
-          <span class="badge set">connected{% if p.account %} · {{ p.account }}{% endif %}</span>
+          <span class="badge set">verbunden{% if p.account %} · {{ p.account }}{% endif %}</span>
           <form method="post" action="{{ base }}/oauth/{{ p.platform }}/disconnect" style="margin:0">
-            <button type="submit" class="ghost">Disconnect</button></form>
+            <button type="submit">Trennen</button></form>
         {% elif p.configured %}
-          <a href="{{ base }}/oauth/{{ p.platform }}/start"><button type="button" class="ghost">Connect</button></a>
+          <a class="btn" href="{{ base }}/oauth/{{ p.platform }}/start">Verbinden</a>
         {% else %}
-          <span class="badge unset">keys missing</span>
+          <span class="badge st-running">Schlüssel fehlen</span>
         {% endif %}
       </div>
       {% endfor %}
@@ -251,10 +237,10 @@
 
   <!-- VOD SELECTION -->
   <section class="card">
-    <h2>Select VODs</h2>
+    <h2>Twitch-VOD verarbeiten</h2>
     <form method="post" action="{{ base }}/vods" class="row">
-      <input type="text" name="login" placeholder="Twitch streamer login (e.g. xqc)" style="flex:1">
-      <button type="submit" class="ghost">List VODs</button>
+      <input type="text" name="login" placeholder="Twitch-Kanal, z. B. justcallmedeimos" style="flex:1">
+      <button type="submit">VODs auflisten</button>
     </form>
 
     <form method="post" action="{{ base }}/jobs" style="margin-top:16px">
@@ -268,15 +254,15 @@
         </label>
         {% endfor %}
       {% else %}
-        <p class="muted">Search a streamer above, or paste a VOD url/id directly:</p>
+        <p class="muted">Oben einen Kanal suchen oder direkt eine VOD-Adresse eintragen:</p>
       {% endif %}
 
-      <label style="margin-top:12px">Direct VOD url or id, or the path of a video file on the box (optional)</label>
+      <label style="margin-top:12px">VOD-Adresse oder -ID, oder Pfad einer Videodatei auf der Box (optional)</label>
       <input type="text" name="direct_vod" placeholder="https://www.twitch.tv/videos/123456789">
 
       <div class="row" style="margin-top:16px">
-        <label class="row" style="margin:0"><input type="checkbox" name="no_upload"> render only, skip upload</label>
-        <button type="submit">Start processing</button>
+        <label class="row" style="margin:0"><input type="checkbox" name="no_upload"> nur rendern, kein Upload</label>
+        <button type="submit" class="primary">Verarbeitung starten</button>
       </div>
     </form>
   </section>
@@ -284,30 +270,30 @@
   <!-- JOBS -->
   <section class="card">
     <h2>Jobs
-      <form method="post" action="{{ base }}/jobs/clear" style="display:inline;float:right;margin-top:-4px" onsubmit="return confirm('Remove all finished job records (done/error/interrupted/cancelled)?')">
-        <button type="submit" class="ghost" style="font-size:12px;padding:6px 10px">Clear finished</button></form>
+      <form method="post" action="{{ base }}/jobs/clear" style="display:inline;float:right;margin-top:-4px" onsubmit="return confirm('Alle abgeschlossenen Job-Einträge entfernen?')">
+        <button type="submit" class="small">Erledigte entfernen</button></form>
     </h2>
     <table id="jobs">
-      <thead><tr><th>ID</th><th>VOD</th><th>Status</th><th>Created</th><th></th></tr></thead>
+      <thead><tr><th>ID</th><th>Video</th><th>Status</th><th>Erstellt</th><th></th></tr></thead>
       <tbody>
         {% for j in jobs %}
         <tr>
           <td>{{ j.id }}</td>
-          <td>{{ job_labels.get(j.id) or j.title or j.vod }}{% if job_labels.get(j.id) %}<br><small class="muted">id {{ j.vod }}</small>{% endif %}</td>
-          <td class="st-{{ j.status }}">{{ j.status }}{% if j.id in job_etas %} <small class="muted">~{{ (job_etas[j.id] / 60)|round(0, 'ceil')|int }}m left</small>{% endif %}{% if j.id in job_costs %} <small class="muted">~${{ "%.2f"|format(job_costs[j.id]) }}</small>{% endif %}{% if j.error %} <small>({{ j.error }})</small>{% endif %}</td>
+          <td>{{ job_labels.get(j.id) or j.title or j.vod }}{% if job_labels.get(j.id) %}<br><small class="muted">ID {{ j.vod }}</small>{% endif %}</td>
+          <td class="st-{{ j.status }}">{{ j.status }}{% if j.id in job_etas %} <small class="muted">~{{ (job_etas[j.id] / 60)|round(0, 'ceil')|int }} min übrig</small>{% endif %}{% if j.id in job_costs %} <small class="muted">~${{ "%.2f"|format(job_costs[j.id]) }}</small>{% endif %}{% if j.error %} <small>({{ j.error }})</small>{% endif %}</td>
           <td class="muted">{{ j.created }}</td>
           <td>
-            <a href="{{ base }}/jobs/{{ j.id }}">log</a>
+            <a href="{{ base }}/jobs/{{ j.id }}">Log</a>
             {% if j.status in ('queued', 'running') %}
             <form method="post" action="{{ base }}/jobs/{{ j.id }}/cancel" style="display:inline">
-              <button type="submit" class="ghost">cancel</button></form>
+              <button type="submit" class="small">Abbrechen</button></form>
             {% else %}
             {% if j.status in ('error', 'cancelled', 'interrupted') %}
             <form method="post" action="{{ base }}/jobs/{{ j.id }}/retry" style="display:inline">
-              <button type="submit" class="ghost">retry</button></form>
+              <button type="submit" class="small">Wiederholen</button></form>
             {% endif %}
-            <form method="post" action="{{ base }}/jobs/{{ j.id }}/delete" style="display:inline" onsubmit="return confirm('Delete job record {{ j.id }}?')">
-              <button type="submit" class="ghost" style="border-color:#633;color:#fbc">delete</button></form>
+            <form method="post" action="{{ base }}/jobs/{{ j.id }}/delete" style="display:inline" onsubmit="return confirm('Job-Eintrag löschen: {{ j.id }}?')">
+              <button type="submit" class="small danger">Löschen</button></form>
             {% endif %}
           </td>
         </tr>
@@ -331,21 +317,21 @@ async function refresh() {
     tb.innerHTML = jobs.length ? jobs.map(j => {
       let action;
       if (j.status === 'queued' || j.status === 'running') {
-        action = `<form method="post" action="${BASE}/jobs/${j.id}/cancel" style="display:inline"><button type="submit" class="ghost">cancel</button></form>`;
+        action = `<form method="post" action="${BASE}/jobs/${j.id}/cancel" style="display:inline"><button type="submit" class="small">Abbrechen</button></form>`;
       } else {
         const retry = ['error', 'cancelled', 'interrupted'].includes(j.status)
-          ? `<form method="post" action="${BASE}/jobs/${j.id}/retry" style="display:inline"><button type="submit" class="ghost">retry</button></form>`
+          ? `<form method="post" action="${BASE}/jobs/${j.id}/retry" style="display:inline"><button type="submit" class="small">Wiederholen</button></form>`
           : '';
-        action = retry + `<form method="post" action="${BASE}/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('Delete job record ${j.id}?')"><button type="submit" class="ghost" style="border-color:#633;color:#fbc">delete</button></form>`;
+        action = retry + `<form method="post" action="${BASE}/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('Job-Eintrag löschen: ${j.id}?')"><button type="submit" class="small danger">Löschen</button></form>`;
       }
-      const eta = (j.eta != null) ? ` <small class="muted">~${Math.ceil(j.eta/60)}m left</small>` : '';
+      const eta = (j.eta != null) ? ` <small class="muted">~${Math.ceil(j.eta/60)} min übrig</small>` : '';
       const cost = (j.est_cost != null) ? ` <small class="muted">~$${j.est_cost.toFixed(2)}</small>` : '';
       const name = j.label
-        ? `${j.label}<br><small class="muted">id ${j.vod}</small>`
+        ? `${j.label}<br><small class="muted">ID ${j.vod}</small>`
         : (j.title || j.vod);
       return `<tr><td>${j.id}</td><td>${name}</td>`+
       `<td class="st-${j.status}">${j.status}${eta}${cost}${j.error?` <small>(${j.error})</small>`:''}</td>`+
-      `<td class="muted">${j.created}</td><td><a href="${BASE}/jobs/${j.id}">log</a> ${action}</td></tr>`;
+      `<td class="muted">${j.created}</td><td><a href="${BASE}/jobs/${j.id}">Log</a> ${action}</td></tr>`;
     }).join('') : '<tr><td colspan="5" class="muted">No jobs yet.</td></tr>';
     if (busy) setTimeout(refresh, 3000);
   } catch (e) {}

@@ -1,66 +1,66 @@
-<!doctype html>
-<html lang="en">
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clips — TWITCH-Generator</title>
+<title>Clips — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
 <style>
-  :root { --bg:#0e0e12; --card:#1a1a22; --line:#2a2a35; --fg:#e6e6ea; --mut:#9a9aa8; --acc:#9146ff; }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; }
-  header h1 { font-size:18px; margin:0; } a { color:var(--acc); }
-  main { max-width:980px; margin:0 auto; padding:24px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; }
-  .row { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .muted { color:var(--mut); } button { background:transparent; border:1px solid var(--line); color:var(--fg); padding:8px 14px; border-radius:8px; cursor:pointer; }
-  button.danger { border-color:#633; color:#fbc; }
-  .msg { background:#16223a; border:1px solid #244; color:#bfe; padding:10px 14px; border-radius:8px; margin-bottom:16px; }
-  form { margin:0; display:inline; }
+  main { max-width:980px; }
+  .vrow { display:flex; gap:10px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .vrow:last-child { border-bottom:0; }
+  .vrow .name { flex:1; min-width:240px; }
+  .vrow form { margin:0; display:inline; }
+  .msg { margin-bottom:16px; }
 </style>
 </head>
 <body>
-<header><a href="{{ base }}/">← dashboard</a><h1>Clips by video</h1>
-  <span id="progress" class="muted" style="display:none">⏳ processing — clips appear here as they render</span>
+<header class="rdoc-header">{{ brand.bar(base, "clips") }}
+  <span id="progress" class="badge st-running" style="display:none">läuft · Clips erscheinen, sobald sie fertig sind</span>
 </header>
 <main>
   {% if message %}<div class="msg">{{ message }}</div>{% endif %}
-  <section class="card" id="groups">
+  <section class="card">
+    <h2>Clips nach Video</h2>
+    <div id="groups">
     {% if groups %}
       {% for g in groups %}
-      <div class="row">
-        <span style="flex:1"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a>
-          <small class="muted">· {{ g.count }} clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · source {{ g.src_mb }} MB{% endif %}{% if g.label %} · id {{ g.vod }}{% endif %}</small></span>
-        <a href="{{ base }}/clips/{{ g.vod }}"><button type="button">View</button></a>
-        <a href="{{ base }}/edit/{{ g.vod }}"><button type="button">✂ Edit</button></a>
+      <div class="vrow">
+        <span class="name"><a href="{{ base }}/clips/{{ g.vod }}">{{ g.label or ("VOD " ~ g.vod) }}</a><br>
+          <small class="muted">{{ g.count }} Clip(s){% if g.usd is not none %} · ${{ "%.2f"|format(g.usd) }} Claude{% endif %}{% if g.src_mb %} · Quelle {{ g.src_mb }} MB{% endif %}{% if g.label %} · ID {{ g.vod }}{% endif %}</small></span>
+        <a class="btn" href="{{ base }}/clips/{{ g.vod }}">Ansehen</a>
+        <a class="btn" href="{{ base }}/edit/{{ g.vod }}">Editor</a>
         {% if g.src_mb %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" onsubmit="return confirm('Delete the {{ g.src_mb }} MB source video + intermediates? Clips are kept.')">
-          <button type="submit">Free {{ g.src_mb }} MB</button></form>
+        <form method="post" action="{{ base }}/vods/{{ g.vod }}/free" onsubmit="return confirm('Quellvideo ({{ g.src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.')">
+          <button type="submit">{{ g.src_mb }} MB freigeben</button></form>
         {% endif %}
-        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" onsubmit="return confirm('Delete EVERYTHING for VOD {{ g.vod }}, including rendered clips? This cannot be undone.')">
-          <button type="submit" class="danger">Delete all</button></form>
+        <form method="post" action="{{ base }}/vods/{{ g.vod }}/delete" onsubmit="return confirm('ALLES zu VOD {{ g.vod }} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')">
+          <button type="submit" class="danger">Alles löschen</button></form>
       </div>
       {% endfor %}
     {% else %}
-      <p class="muted">No clips yet. Process a VOD on the dashboard.</p>
+      <p class="muted">Noch keine Clips. Ein Video in der Übersicht verarbeiten.</p>
     {% endif %}
+    </div>
   </section>
 </main>
 <script>
 const BASE = "{{ base }}";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function groupRow(g) {
-  const meta = `· ${g.count} clip(s)` +
+  const meta = `${g.count} Clip(s)` +
     (g.usd != null ? ` · $${g.usd.toFixed(2)} Claude` : '') +
-    (g.src_mb ? ` · source ${g.src_mb} MB` : '') +
-    (g.label ? ` · id ${g.vod}` : '');
+    (g.src_mb ? ` · Quelle ${g.src_mb} MB` : '') +
+    (g.label ? ` · ID ${g.vod}` : '');
   const free = g.src_mb
-    ? `<form method="post" action="${BASE}/vods/${g.vod}/free" onsubmit="return confirm('Delete the ${g.src_mb} MB source video + intermediates? Clips are kept.')"><button type="submit">Free ${g.src_mb} MB</button></form>`
+    ? `<form method="post" action="${BASE}/vods/${g.vod}/free" onsubmit="return confirm('Quellvideo (${g.src_mb} MB) und Zwischendateien löschen? Die Clips bleiben.')"><button type="submit">${g.src_mb} MB freigeben</button></form>`
     : '';
-  const name = g.label || ('VOD ' + g.vod);
-  return `<div class="row"><span style="flex:1"><a href="${BASE}/clips/${g.vod}">${name}</a> `+
+  const name = esc(g.label || ('VOD ' + g.vod));
+  return `<div class="vrow"><span class="name"><a href="${BASE}/clips/${g.vod}">${name}</a><br>`+
     `<small class="muted">${meta}</small></span>`+
-    `<a href="${BASE}/clips/${g.vod}"><button type="button">View</button></a>`+
-    `<a href="${BASE}/edit/${g.vod}"><button type="button">✂ Edit</button></a>${free}`+
-    `<form method="post" action="${BASE}/vods/${g.vod}/delete" onsubmit="return confirm('Delete EVERYTHING for VOD ${g.vod}, including rendered clips? This cannot be undone.')"><button type="submit" class="danger">Delete all</button></form></div>`;
+    `<a class="btn" href="${BASE}/clips/${g.vod}">Ansehen</a>`+
+    `<a class="btn" href="${BASE}/edit/${g.vod}">Editor</a>${free}`+
+    `<form method="post" action="${BASE}/vods/${g.vod}/delete" onsubmit="return confirm('ALLES zu VOD ${g.vod} löschen, auch die fertigen Clips? Das lässt sich nicht rückgängig machen.')"><button type="submit" class="danger">Alles löschen</button></form></div>`;
 }
 async function refresh() {
   try {
@@ -68,7 +68,7 @@ async function refresh() {
     const { busy, groups } = await r.json();
     document.getElementById('groups').innerHTML = groups.length
       ? groups.map(groupRow).join('')
-      : '<p class="muted">No clips yet. Process a VOD on the dashboard.</p>';
+      : '<p class="muted">Noch keine Clips. Ein Video in der Übersicht verarbeiten.</p>';
     document.getElementById('progress').style.display = busy ? '' : 'none';
     if (busy) setTimeout(refresh, 4000);
   } catch (e) {}

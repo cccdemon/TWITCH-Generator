@@ -1,0 +1,25 @@
+{#- RDOC brand pieces shared by every page. The lockup markup is the kit's own
+    rdoc/digital/web/logo-inline.html (letters follow currentColor, the signet keeps
+    copper): copy it from there when the kit changes, never redraw it. -#}
+{% macro head(base) -%}
+<meta name="theme-color" content="#121416">
+<link rel="icon" href="{{ base }}/static/favicon.ico" sizes="32x32">
+<link rel="icon" href="{{ base }}/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ base }}/static/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="{{ base }}/static/rdoc.css?v={{ asset_v }}">
+{%- endmacro %}
+
+{% macro logo(base) -%}
+<a class="rdoc-logo" href="{{ base }}/" aria-label="RDOC – zur Übersicht">
+  <svg viewBox="0 -10 1020 220" width="148" fill="none" role="img" aria-label="RDOC"><g fill="currentColor" stroke="currentColor" stroke-width="140" stroke-linejoin="round" transform="translate(0 200) scale(0.122 -0.122)"><path d="M185 0V1488H1386Q1662 1488 1768 1400Q1874 1312 1874 1074V953Q1874 805 1809 743Q1744 681 1595 663Q1855 621 1855 375V0H1667V329Q1667 480 1603 534Q1539 589 1362 589H386V0ZM386 753H1346Q1506 753 1589 798Q1673 843 1673 971V1103Q1673 1237 1593 1280Q1514 1324 1316 1324H386Z"/><path transform="translate(2100)" d="M185 0V1488H1388Q1757 1488 1887 1335Q2018 1182 2018 744Q2018 310 1879 155Q1741 0 1381 0ZM386 164H1409Q1649 164 1733 281Q1817 399 1817 662V812Q1817 1104 1736 1214Q1655 1324 1442 1324H386Z"/><path transform="translate(6266)" d="M1754 496H1942V386Q1942 166 1829 75Q1717 -16 1447 -16H691Q403 -16 280 110Q157 237 157 524V964Q157 1251 281 1377Q405 1504 691 1504H1448Q1910 1504 1910 1138V1008H1734V1074Q1734 1223 1662 1281Q1590 1340 1411 1340H707Q518 1340 438 1263Q358 1187 358 1019V471Q358 311 435 229Q512 148 707 148H1410Q1606 148 1680 203Q1754 258 1754 398Z"/></g><g transform="translate(537.5 -10)"><g transform="translate(-66 -66) scale(0.34375)"><path fill="var(--rdoc-copper, #C48A4A)" d="M523.168,192.195 A320 320 0 0 1 784.845,344.8 L682.528,407.5 A200 200 0 0 0 518.98,312.122 Z M795.843,364.24 A320 320 0 0 1 799.614,652.279 L691.759,599.674 A200 200 0 0 0 689.402,419.65 Z M789.128,672 A320 320 0 0 1 657.277,797.122 L602.798,690.201 A200 200 0 0 0 685.205,612 Z M444.124,680 L579.876,680 L631.874,808.699 A320 320 0 0 1 586.703,823.158 L575.497,776.485 A272 272 0 0 0 589.252,772.799 L573.612,720 L450.388,720 L434.748,772.799 A272 272 0 0 0 448.503,776.485 L437.297,823.158 A320 320 0 0 1 392.126,808.699 Z M366.723,797.122 A320 320 0 0 1 234.872,672 L338.795,612 A200 200 0 0 0 421.202,690.201 Z M224.386,652.279 A320 320 0 0 1 228.157,364.24 L334.598,419.65 A200 200 0 0 0 332.241,599.674 Z M239.155,344.8 A320 320 0 0 1 500.832,192.195 L505.02,312.122 A200 200 0 0 0 341.472,407.5 Z"/></g></g></svg>
+</a>
+{%- endmacro %}
+
+{#- Header start: lockup, product name, the two places of the app. `here` = index | clips | "" -#}
+{% macro bar(base, here="") -%}
+{{ logo(base) }}<span class="rdoc-app">{{ app_name }}</span>
+<nav class="rdoc-nav" aria-label="Bereiche">
+  <a href="{{ base }}/"{% if here == "index" %} class="on" aria-current="page"{% endif %}>Übersicht</a>
+  <a href="{{ base }}/clips"{% if here == "clips" %} class="on" aria-current="page"{% endif %}>Clips</a>
+</nav>
+{%- endmacro %}

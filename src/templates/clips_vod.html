@@ -1,138 +1,133 @@
-<!doctype html>
-<html lang="en">
+{% import "_brand.html" as brand %}<!doctype html>
+<html lang="de" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VOD {{ vod }} clips — TWITCH-Generator</title>
+<title>{{ label or ("VOD " ~ vod) }} — RDOC {{ app_name }}</title>
+{{ brand.head(base) }}
 <style>
-  :root { --bg:#0e0e12; --card:#1a1a22; --line:#2a2a35; --fg:#e6e6ea; --mut:#9a9aa8; --acc:#9146ff; --ok:#3ecf8e; }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; }
-  header h1 { font-size:18px; margin:0; } a { color:var(--acc); }
-  main { max-width:1100px; margin:0 auto; padding:24px; }
+  .vhead { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
+  .vhead h1 { font-size:var(--rdoc-h3-size); line-height:1.3; flex:1 1 320px; min-width:0; }
+  .vhead form { margin:0; display:flex; gap:6px; }
+  .vhead select { width:auto; padding:8px 10px; }
+  .vmeta { flex-basis:100%; color:var(--mut); font-size:var(--rdoc-bodySmall-size); }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:18px; }
-  .clip { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
-  .clip video { width:100%; aspect-ratio:9/16; background:#000; object-fit:contain; }
-  .body { padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
-  .title { font-weight:600; font-size:14px; }
-  .badge { font-size:11px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mut); }
-  .badge.rawbadge { border-color:#b8860b; color:#f0c674; }
-  .badge.hltotal { border-color:#2e7d5b; color:#8fe3b8; font-weight:600; }
-  /* category marking: stripe on the card, coloured badge, filter chips */
-  .clip { --cat:#3a4458; border-top:4px solid var(--cat); }
-  .clip[data-cat="funny"] { --cat:#e0b341; }
-  .clip[data-cat="interesting"] { --cat:#4da3ff; }
-  .clip[data-cat="exciting"] { --cat:#ff6b5e; }
-  .clip[data-cat="statement"] { --cat:#b98cff; }
-  .clip[data-cat="emotional"] { --cat:#ff8fc7; }
-  .clip[data-cat="skillful"] { --cat:#5fd38a; }
-  .badge.cat { border-color:var(--cat); color:var(--cat); font-weight:600; }
-  .badge.engine { border-color:#2e7d5b; color:#8fe3b8; }
+  /* Category marking. The kit has no categorical scale; the stripe borrows the hues of
+     its measured signal colours (all 4.5:1 or better on Space) and the badge always
+     carries the category's name, so the colour is never the only cue. */
+  .clip { --cat:var(--rdoc-steel); border:1px solid var(--line); border-top:3px solid var(--cat); overflow:hidden; display:flex; flex-direction:column; }
+  .clip[data-cat="funny"] { --cat:var(--warn); }
+  .clip[data-cat="interesting"] { --cat:var(--info); }
+  .clip[data-cat="exciting"] { --cat:var(--err); }
+  .clip[data-cat="statement"] { --cat:var(--acc2); }
+  .clip[data-cat="emotional"] { --cat:var(--rdoc-offwhite); }
+  .clip[data-cat="skillful"] { --cat:var(--ok); }
   .clip.hidden { display:none; }
+  .clip video { width:100%; aspect-ratio:9/16; object-fit:contain; display:block; }
+  .body { padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
+  .title { font-weight:600; font-size:var(--rdoc-bodySmall-size); line-height:1.4; }
+  .body > .badge { align-self:flex-start; white-space:normal; }
+  .badge.cat { border-color:var(--cat); color:var(--cat); }
+  .badge.hltotal { border-color:var(--acc2); color:var(--acc2); }
+  .badge.rawbadge { border-color:var(--warn); color:var(--warn); }
+  .scores { font-size:var(--rdoc-caption-size); line-height:1.4; color:var(--mut); font-variant-numeric:tabular-nums; }
   #filters { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
-  #filters button { background:transparent; border:1px solid var(--line); color:var(--mut); border-radius:99px;
-                    padding:5px 12px; font-size:13px; cursor:pointer; }
-  #filters button .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
-  #filters button.on { color:var(--fg, #e8eefc); border-color:var(--acc); background:#16223a; }
-  .scores { font-size:12px; color:var(--mut); }
-  .muted { color:var(--mut); }
-  .dl { margin-top:4px; }
-  .dl a { display:inline-block; }
-  .dl { display:flex; gap:8px; }
+  #filters button { color:var(--mut); padding:6px 12px; }
+  #filters button .dot { display:inline-block; width:9px; height:9px; margin-right:7px; }
+  #filters button.on { color:var(--fg); border-color:var(--acc2); }
+  .dl { margin-top:4px; display:flex; gap:8px; }
   .dl form { margin:0; flex:1; }
-  .dl a { flex:1; }
-  .dl button.tt { background:#111; border:1px solid var(--line); }
-  button { background:var(--acc); color:#fff; border:0; padding:8px 14px; border-radius:8px; font-weight:600; cursor:pointer; width:100%; }
-  header form { margin:0; }
-  header button { width:auto; background:transparent; border:1px solid var(--line); color:var(--fg); font-weight:400; }
-  header button.danger { border-color:#633; color:#fbc; }
+  .dl a { flex:1; text-align:center; }
+  .dl button, .dl .btn { width:100%; }
   /* --- phone posting --- */
-  .pbtn { background:#111; border:1px solid var(--line); }
-  .pstate { font-size:11px; }
-  .pstate.done { color:var(--ok); border-color:#2a5; } .pstate.failed, .pstate.partial { color:#f99; border-color:#633; }
-  .pstate.queued, .pstate.running { color:#fc6; border-color:#653; }
+  .pstate.done { color:var(--ok); border-color:var(--ok); }
+  .pstate.failed, .pstate.partial { color:var(--err); border-color:var(--err); }
+  .pstate.queued, .pstate.running { color:var(--warn); border-color:var(--warn); }
   .clip.open { grid-column:1/-1; display:grid; grid-template-columns:280px 1fr; }
   .clip.open > video { grid-column:1; grid-row:1; }
   .clip.open > .body { grid-column:1; grid-row:2; }
   .clip.open > .post { grid-column:2; grid-row:1 / span 2; }
   @media (max-width:760px) { .clip.open { display:flex; flex-direction:column; } }
   .post { border-left:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:10px; min-width:0; }
-  .post h4 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); }
-  .post .pv { width:100%; max-height:360px; background:#000; border-radius:8px; }
-  .tl { position:relative; height:48px; background:#24242e; border-radius:6px; touch-action:none; user-select:none; cursor:pointer; }
-  .tl .orig { position:absolute; top:0; bottom:0; border:1px dashed #556; border-radius:6px; pointer-events:none; }
-  .tl .sel { position:absolute; top:0; bottom:0; background:rgba(62,207,142,.28); border-top:2px solid var(--ok); border-bottom:2px solid var(--ok); pointer-events:none; }
-  .tl .h { position:absolute; top:-4px; bottom:-4px; width:14px; margin-left:-7px; background:#fc3; border-radius:4px; cursor:ew-resize; touch-action:none; }
+  /* section marks inside the panel: structure, so Patina */
+  .post h4 { margin:8px 0 0; font-family:var(--rdoc-font-mono); font-size:var(--rdoc-label-size); line-height:1.3;
+             letter-spacing:var(--rdoc-label-tracking); text-transform:uppercase; font-weight:400; color:var(--acc2); }
+  .post h4 .pnote { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); }
+  .post .pv { width:100%; max-height:360px; display:block; }
   .pvrow { display:flex; gap:12px; align-items:flex-start; }
   .pvwrap { position:relative; flex:1; min-width:0; }
   .cov { position:absolute; inset:0; pointer-events:none; }
+  /* crop frames: facecam = Patina, content = Off White; each carries its name */
   .cbox { position:absolute; border:2px solid; pointer-events:auto; cursor:move; touch-action:none; }
-  .cbox.cam { border-color:#3ecf8e; background:rgba(62,207,142,.12); }
-  .cbox.game { border-color:#4aa3ff; background:rgba(74,163,255,.10); }
-  .cbox .tag { position:absolute; top:0; left:0; font:11px/1.4 system-ui; padding:0 5px; color:#000; }
-  .cbox.cam .tag { background:#3ecf8e; } .cbox.game .tag { background:#4aa3ff; }
-  .cbox .rz { position:absolute; right:-8px; bottom:-8px; width:16px; height:16px; border-radius:4px; cursor:nwse-resize; touch-action:none; }
-  .cbox.cam .rz { background:#3ecf8e; } .cbox.game .rz { background:#4aa3ff; }
-  .mini { width:108px; height:192px; background:#000; border-radius:6px; flex:none; }
-  .seg button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
-  .tl .h:focus { outline:2px solid #fff; outline-offset:1px; }
-  .tl .h::after { content:""; position:absolute; left:6px; top:12px; bottom:12px; width:2px; background:#653; }
-  .tl .ph { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none; }
-  .tl .cutm { position:absolute; top:0; bottom:0; min-width:2px; background:rgba(255,90,80,.62); pointer-events:none; }
-  .tl .cutm.off { background:repeating-linear-gradient(45deg, rgba(255,90,80,.3) 0 3px, transparent 3px 6px); }
-  .acsum { font-size:13px; font-variant-numeric:tabular-nums; }
-  .acsum b { color:#8fe3b8; }
-  .aclist { display:flex; flex-direction:column; gap:2px; max-height:190px; overflow:auto; font-size:12px; }
-  .acitem { display:flex; gap:8px; align-items:center; padding:2px 4px; border-radius:4px; font-variant-numeric:tabular-nums; }
-  .acitem:hover { background:#24242e; }
-  .acitem .k { width:98px; font-weight:600; }
-  .acitem .k.pause { color:#f0c674; } .acitem .k.filler { color:#b98cff; } .acitem .k.repeat { color:#4da3ff; }
+  .cbox.cam { border-color:var(--acc2); background:rgba(79,181,181,.12); }
+  .cbox.game { border-color:var(--rdoc-offwhite); background:rgba(242,242,240,.08); }
+  .cbox .tag { position:absolute; top:0; left:0; font:var(--rdoc-caption-size)/1.4 var(--rdoc-font-mono); padding:0 5px; color:var(--rdoc-space); }
+  .cbox.cam .tag, .cbox.cam .rz { background:var(--acc2); }
+  .cbox.game .tag, .cbox.game .rz { background:var(--rdoc-offwhite); }
+  .cbox .rz { position:absolute; right:-8px; bottom:-8px; width:16px; height:16px; cursor:nwse-resize; touch-action:none; }
+  .mini { width:108px; height:192px; background:var(--rdoc-space); border:1px solid var(--line); flex:none; }
+  .seg button.on { border-color:var(--acc2); color:var(--acc2); }
+  /* timeline: Graphite track, the cut is Patina (structure), handles Off White */
+  .tl { position:relative; height:48px; background:var(--rdoc-graphite); touch-action:none; user-select:none; cursor:pointer; }
+  .tl .orig { position:absolute; top:0; bottom:0; border:1px dashed var(--rdoc-steel); pointer-events:none; }
+  .tl .sel { position:absolute; top:0; bottom:0; background:rgba(79,181,181,.30); border-top:2px solid var(--acc2); border-bottom:2px solid var(--acc2); pointer-events:none; }
+  .tl .h { position:absolute; top:-4px; bottom:-4px; width:14px; margin-left:-7px; background:var(--rdoc-offwhite); cursor:ew-resize; touch-action:none; }
+  .tl .h:focus { outline:2px solid var(--rdoc-focus); outline-offset:1px; }
+  .tl .h::after { content:""; position:absolute; left:6px; top:12px; bottom:12px; width:2px; background:var(--rdoc-space); }
+  .tl .ph { position:absolute; top:0; bottom:0; width:2px; background:var(--rdoc-offwhite); pointer-events:none; }
+  /* autocut: what goes is punched out of the cut in Space; an offered cut is only outlined */
+  .tl .cutm { position:absolute; top:0; bottom:0; min-width:2px; background:var(--rdoc-space); pointer-events:none; }
+  .tl .cutm.off { background:transparent; border:1px dashed var(--rdoc-offwhite); }
+  .acsum { font-size:var(--rdoc-bodySmall-size); font-variant-numeric:tabular-nums; }
+  .acsum b { color:var(--acc2); }
+  .aclist { display:flex; flex-direction:column; max-height:200px; overflow:auto; font-size:var(--rdoc-caption-size); line-height:1.4; }
+  .acitem { display:flex; gap:8px; align-items:center; padding:3px 4px; margin:0; color:var(--fg); font-variant-numeric:tabular-nums; border-bottom:1px solid var(--line); }
+  .acitem .k { width:104px; font-family:var(--rdoc-font-mono); letter-spacing:var(--rdoc-label-tracking); text-transform:uppercase; color:var(--fg); }
   .acitem .tx { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mut); }
-  .acitem button { padding:1px 8px; font-size:11px; }
+  .acitem button { padding:1px 8px; font-size:var(--rdoc-caption-size); }
   .sig { width:100%; height:26px; display:block; }
-  .tinfo { display:flex; justify-content:space-between; font-size:12px; color:var(--mut); font-variant-numeric:tabular-nums; }
-  .post textarea { width:100%; box-sizing:border-box; min-height:110px; background:#111; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px; font:13px/1.4 system-ui,sans-serif; }
-  .cnt { font-size:12px; color:var(--mut); } .cnt b.bad { color:#f77; }
-  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:13px; }
-  .row label { display:flex; gap:5px; align-items:center; }
-  .row button { width:auto; }
-  .post button.sec { background:transparent; border:1px solid var(--line); color:var(--fg); font-weight:400; }
-  .post button:disabled { opacity:.45; cursor:not-allowed; }
-  .perr { color:#f99; font-size:13px; } .pnote { color:var(--mut); font-size:12px; }
+  .tinfo { display:flex; justify-content:space-between; font-size:var(--rdoc-caption-size); color:var(--mut); font-variant-numeric:tabular-nums; }
+  .post textarea { min-height:110px; }
+  .cnt { font-size:var(--rdoc-caption-size); color:var(--mut); } .cnt b { font-weight:400; } .cnt b.bad { color:var(--err); }
+  .post .row { gap:12px; font-size:var(--rdoc-bodySmall-size); }
+  .post .row label { display:flex; gap:6px; align-items:center; margin:0; color:var(--fg); }
+  .post .row input[type=number] { width:64px; padding:4px 6px; }
+  .post input[type=datetime-local] { width:auto; padding:4px 8px; }
+  .perr { color:var(--err); font-size:var(--rdoc-bodySmall-size); } .pnote { color:var(--mut); font-size:var(--rdoc-caption-size); }
   .plist { display:flex; flex-direction:column; gap:8px; }
-  .pitem { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; display:flex; flex-direction:column; gap:4px; }
-  .pitem.old { opacity:.7; font-size:12px; }
-  .pitem img { height:120px; border-radius:6px; border:1px solid var(--line); }
-  input[type=datetime-local] { background:#111; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:3px 6px; }
+  .pitem { border:1px solid var(--line); padding:8px 10px; font-size:var(--rdoc-bodySmall-size); display:flex; flex-direction:column; gap:4px; }
+  .pitem.old { color:var(--mut); font-size:var(--rdoc-caption-size); }
+  .pitem img { height:120px; border:1px solid var(--line); }
+  .msg { margin-bottom:16px; }
 </style>
 </head>
 <body data-posting="{{ 1 if posting else 0 }}">
-<header>
-  <a href="{{ base }}/clips">← all videos</a>
-  <h1>{{ label or ("VOD " ~ vod) }}</h1>
-  {% if label %}<span class="muted">id {{ vod }}</span>{% endif %}
-  <span class="muted"><span id="count">{{ clips|length }}</span> clip(s){% if usd is not none %} · ${{ "%.2f"|format(usd) }} Claude{% endif %}{% if src_mb %} · source {{ src_mb }} MB{% endif %}</span>
-  <span id="progress" class="badge" style="display:none">⏳ in progress — clips appear as they render</span>
-  <span style="flex:1"></span>
-  <span id="phone" class="badge" title="Handy-Dienst (clip-poster)">📱 …</span>
-  <form method="post" action="{{ base }}/vods/{{ vod }}/reprocess" style="margin:0;display:flex;gap:4px" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
-          <select name="mode" title="Analyse für diesen Lauf" style="width:auto;padding:6px 8px">
-            <option value="legacy">bisherige Analyse</option>
-            <option value="engine">Highlight Engine</option>
-          </select>
-          <button type="submit">↻ Neu verarbeiten</button></form>
-  <a href="{{ base }}/edit/{{ vod }}"><button type="button">✂ Editor</button></a>
-  <a href="{{ base }}/facecam/{{ vod }}"><button type="button" title="Facecam- und Content-Rahmen für dieses VOD festlegen">Bildbereiche</button></a>
-  {% if src_mb %}
-  <form method="post" action="{{ base }}/vods/{{ vod }}/free" onsubmit="return confirm('Delete the {{ src_mb }} MB source video + intermediates? Clips are kept.{% if unposted %} Danach können Clips nur noch gekürzt, nicht mehr verlängert werden.{% endif %}')">
-    <button type="submit">Free {{ src_mb }} MB</button></form>
-  {% endif %}
-  <form method="post" action="{{ base }}/vods/{{ vod }}/delete" onsubmit="return confirm('Delete EVERYTHING for VOD {{ vod }}, including these clips? This cannot be undone.')">
-    <button type="submit" class="danger">Delete all</button></form>
+<header class="rdoc-header">{{ brand.bar(base, "clips") }}
+  <span class="grow"></span>
+  <span id="progress" class="badge st-running" style="display:none">läuft · Clips erscheinen, sobald sie fertig sind</span>
+  <span id="phone" class="badge" title="Handy-Dienst (clip-poster)">Handy …</span>
 </header>
 <main>
-  {% if message %}<div style="background:#16223a;border:1px solid #244;color:#bfe;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ message }}</div>{% endif %}
-  {% if not clips %}<p class="muted" id="empty">No clips yet — open the <a href="{{ base }}/edit/{{ vod }}">✂ Editor</a> to cut clips from the detected highlights.</p>{% endif %}
+  <div class="vhead">
+    <h1>{{ label or ("VOD " ~ vod) }}</h1>
+    <form method="post" action="{{ base }}/vods/{{ vod }}/reprocess" onsubmit="return confirm('Video nochmal verarbeiten? Vorhandene Clips bleiben, neue kommen dazu.')">
+      <select name="mode" title="Analyse für diesen Lauf">
+        <option value="legacy">bisherige Analyse</option>
+        <option value="engine">Highlight Engine</option>
+      </select>
+      <button type="submit">Neu verarbeiten</button></form>
+    <a class="btn" href="{{ base }}/edit/{{ vod }}">Editor</a>
+    <a class="btn" href="{{ base }}/facecam/{{ vod }}" title="Facecam- und Content-Rahmen für dieses Video festlegen">Bildbereiche</a>
+    {% if src_mb %}
+    <form method="post" action="{{ base }}/vods/{{ vod }}/free" onsubmit="return confirm('Quellvideo ({{ src_mb }} MB) und Zwischendateien löschen? Die Clips bleiben.{% if unposted %} Danach können Clips nur noch gekürzt, nicht mehr verlängert werden.{% endif %}')">
+      <button type="submit">{{ src_mb }} MB freigeben</button></form>
+    {% endif %}
+    <form method="post" action="{{ base }}/vods/{{ vod }}/delete" onsubmit="return confirm('ALLES zu VOD {{ vod }} löschen, auch diese Clips? Das lässt sich nicht rückgängig machen.')">
+      <button type="submit" class="danger">Alles löschen</button></form>
+    <div class="vmeta"><span id="count">{{ clips|length }}</span> Clip(s){% if label %} · ID {{ vod }}{% endif %}{% if usd is not none %} · ${{ "%.2f"|format(usd) }} Claude{% endif %}{% if src_mb %} · Quelle {{ src_mb }} MB{% endif %}</div>
+  </div>
+  {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+  {% if not clips %}<p class="muted" id="empty">Noch keine Clips. Im <a href="{{ base }}/edit/{{ vod }}">Editor</a> lassen sich Clips aus den gefundenen Stellen schneiden.</p>{% endif %}
   <div id="filters"></div>
   <div class="grid" id="grid">
     {% for c in clips %}
@@ -142,8 +137,8 @@
         <span class="title">{{ c.title }}</span>
         <span>
           {% if c.category %}<span class="badge cat">{{ cat_labels.get(c.category, c.category) }}</span>{% endif %}
-          {% if c.hl %}<span class="badge engine">Engine</span> <span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
-          {% elif c.score is not none %}<span class="badge">score {{ "%.2f"|format(c.score) }}</span>{% endif %}
+          {% if c.hl %}<span class="badge">Engine</span> <span class="badge hltotal">{{ "%.1f"|format(c.hl.total) }} / 100</span>
+          {% elif c.score is not none %}<span class="badge">Score {{ "%.2f"|format(c.score) }}</span>{% endif %}
         </span>
         {% if c.hl %}
         <span class="scores">Humor {{ "%.0f"|format(c.hl.humor) }} · Wissen {{ "%.0f"|format(c.hl.education) }} · Spannung {{ "%.0f"|format(c.hl.excitement) }}{% if c.hl.audio is not none %} · Ton {{ "%.0f"|format(c.hl.audio) }}{% endif %}{% if c.hl.chat is not none %} · Chat {{ "%.0f"|format(c.hl.chat) }}{% endif %}{% if c.hl.visual is not none %} · Bild {{ "%.0f"|format(c.hl.visual) }}{% endif %}</span>
@@ -153,8 +148,8 @@
         <span class="scores">a={{ "%.2f"|format(c.audio) }} · t={{ "%.2f"|format(c.text) }} · v={{ "%.2f"|format(c.video) }}</span>
         {% endif %}
         <span class="muted" style="font-size:12px">{{ c.size_mb }} MB</span>
-        <div class="dl"><a class="dlmain" href="{{ base }}/clips/{{ vod }}/{{ c.name }}" download="{{ c.name }}"><button type="button">Download</button></a>
-          {% if tiktok and tiktok.connected %}<form method="post" action="{{ base }}/clips/{{ vod }}/{{ c.name }}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='uploading…'"><button type="submit" class="tt">▶ TikTok</button></form>{% endif %}</div>
+        <div class="dl"><a class="dlmain btn" href="{{ base }}/clips/{{ vod }}/{{ c.name }}" download="{{ c.name }}">Download</a>
+          {% if tiktok and tiktok.connected %}<form method="post" action="{{ base }}/clips/{{ vod }}/{{ c.name }}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='lädt hoch …'"><button type="submit">TikTok</button></form>{% endif %}</div>
       </div>
     </div>
     {% endfor %}
@@ -163,8 +158,8 @@
 <script>
 const BASE = "{{ base }}", VOD = "{{ vod }}", TIKTOK = {{ 'true' if tiktok and tiktok.connected else 'false' }};
 const CAT_LABELS = {{ cat_labels|tojson }};
-const CAT_COLORS = {funny: "#e0b341", interesting: "#4da3ff", exciting: "#ff6b5e", statement: "#b98cff",
-                    emotional: "#ff8fc7", skillful: "#5fd38a"};
+const CAT_COLORS = {funny: "var(--warn)", interesting: "var(--info)", exciting: "var(--err)", statement: "var(--acc2)",
+                    emotional: "var(--rdoc-offwhite)", skillful: "var(--ok)"};
 let FILTER = {cat: "", src: ""};
 function fmt(n) { return (n === null || n === undefined) ? "" : n.toFixed(2); }
 // Filter chips: one per category that occurs, plus the analysis path when both are present.
@@ -179,7 +174,7 @@ function buildFilters() {
     `<button type="button" data-key="${key}" data-val="${val}" class="${FILTER[key] === val ? 'on' : ''}">` +
     (color ? `<span class="dot" style="background:${color}"></span>` : '') + label + `</button>`;
   let html = cats.length > 1 ? chip("cat", "", `Alle (${cards.length})`) +
-    cats.map(c => chip("cat", c, `${CAT_LABELS[c] || c} (${count("cat", c)})`, CAT_COLORS[c] || "#3a4458")).join("") : "";
+    cats.map(c => chip("cat", c, `${CAT_LABELS[c] || c} (${count("cat", c)})`, CAT_COLORS[c] || "var(--rdoc-steel)")).join("") : "";
   if (srcs.length > 1) html += `<span style="width:16px"></span>` + chip("src", "", "beide Analysen") +
     chip("src", "engine", `Highlight Engine (${count("src", "engine")})`) +
     chip("src", "legacy", `bisherige Analyse (${count("src", "legacy")})`);
@@ -201,8 +196,8 @@ function card(c) {
   const cat = c.category ? `<span class="badge cat">${CAT_LABELS[c.category] || c.category}</span>` : '';
   const h = c.hl, n0 = v => Math.round(v), has = v => v !== null && v !== undefined;
   const tx = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
-  const score = h ? `<span class="badge engine">Engine</span> <span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
-    : has(c.score) ? `<span class="badge">score ${fmt(c.score)}</span>` : '';
+  const score = h ? `<span class="badge">Engine</span> <span class="badge hltotal">${h.total.toFixed(1)} / 100</span>`
+    : has(c.score) ? `<span class="badge">Score ${fmt(c.score)}</span>` : '';
   const scores = h
     ? `<span class="scores">Humor ${n0(h.humor)} · Wissen ${n0(h.education)} · Spannung ${n0(h.excitement)}` +
       (has(h.audio) ? ` · Ton ${n0(h.audio)}` : '') + (has(h.chat) ? ` · Chat ${n0(h.chat)}` : '') +
@@ -215,8 +210,8 @@ function card(c) {
     `<div class="body"><span class="title">${c.title}</span>`+
     `<span>${cat} ${score}</span>${scores}`+
     `<span class="muted" style="font-size:12px">${c.size_mb} MB</span>`+
-    `<div class="dl"><a class="dlmain" href="${src}" download="${c.name}"><button type="button">Download</button></a>`+
-    (TIKTOK ? `<form method="post" action="${src}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='uploading…'"><button type="submit" class="tt">▶ TikTok</button></form>` : '')+
+    `<div class="dl"><a class="dlmain btn" href="${src}" download="${c.name}">Download</a>`+
+    (TIKTOK ? `<form method="post" action="${src}/tiktok" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='lädt hoch …'"><button type="submit">TikTok</button></form>` : '')+
     `</div></div>`;
   addPost(el);
   return el;
@@ -248,13 +243,13 @@ function markRaw(card) {
     b.textContent = "Rohstück · noch nicht gerendert";
   } else if (b) b.remove();
   const main = card.querySelector(".dlmain");
-  if (main) main.querySelector("button").textContent = rendered ? "Download" : "Download Rohstück";
+  if (main) main.textContent = rendered ? "Download" : "Download Rohstück";
   let extra = card.querySelector(".dlraw");
   if (rendered && raw) {
-    if (!extra && main) { extra = document.createElement("a"); extra.className = "dlraw";
+    if (!extra && main) { extra = document.createElement("a"); extra.className = "dlraw btn";
       extra.href = main.getAttribute("href").split("?")[0] + "?raw=1";
       extra.download = "raw_" + card.dataset.name;
-      extra.innerHTML = '<button type="button" class="sec" title="Das unbearbeitete Stück aus dem VOD">Rohstück</button>';
+      extra.textContent = "Rohstück"; extra.title = "Das unbearbeitete Stück aus dem VOD";
       main.after(extra); }
   } else if (extra) extra.remove();
 }
@@ -285,20 +280,20 @@ async function phoneStatus() {
   const el = document.getElementById("phone");
   try {
     const s = await api("GET", "/api/poster/status");
-    if (!s.configured) { el.innerHTML = `📱 Handy: <a href="${BASE}/">in den Settings eintragen</a>`; return; }
+    if (!s.configured) { el.innerHTML = `Handy: <a href="${BASE}/">in den Einstellungen eintragen</a>`; return; }
     // online is null while the poster's worker holds the phone (posting right now)
-    if (s.busy && !s.online) { el.textContent = `📱 Handy postet gerade${s.queued ? ` · ${s.queued} geplant` : ""}`; el.title = ""; }
-    else if (s.online === null) { el.textContent = "📱 Handy beschäftigt"; el.title = ""; }
-    else if (!s.online) { el.textContent = "📱 Handy offline"; el.title = s.error || "Handy nicht erreichbar"; }
+    if (s.busy && !s.online) { el.className = "badge st-running"; el.textContent = `Handy postet gerade${s.queued ? ` · ${s.queued} geplant` : ""}`; el.title = ""; }
+    else if (s.online === null) { el.className = "badge st-running"; el.textContent = "Handy beschäftigt"; el.title = ""; }
+    else if (!s.online) { el.className = "badge st-error"; el.textContent = "Handy offline"; el.title = s.error || "Handy nicht erreichbar"; }
     else {
-      let t = `📱 Handy online`;
+      el.className = "badge st-done"; let t = `Handy online`;
       if (s.battery !== null && s.battery !== undefined) t += ` · ${s.battery} %`;
       if (s.queued) t += ` · ${s.queued} geplant`;
       if (s.next_run) t += ` · nächster ${clock(s.next_run)}`;
       if (s.busy) t += ` · postet gerade`;
       el.textContent = t; el.title = "";
     }
-  } catch (e) { el.textContent = "📱 ?"; }
+  } catch (e) { el.className = "badge"; el.textContent = "Handy ?"; }
   setTimeout(phoneStatus, 15000);
 }
 
@@ -307,7 +302,7 @@ function addPost(card) {
   const name = card.dataset.name, st = card.dataset.postStatus || "";
   const dl = card.querySelector(".dl");
   const b = document.createElement("button");
-  b.type = "button"; b.className = "pbtn"; b.textContent = POSTING ? "📱 Posten" : "✂ Schneiden";
+  b.type = "button"; b.className = "pbtn"; b.textContent = POSTING ? "Posten" : "Schneiden";
   if (!POSTING) b.title = "Schnitt und Bildbereiche wählen, rendern. Zum Posten den Handy-Dienst in den Settings eintragen.";
   markRaw(card);
   b.onclick = () => togglePanel(card);
@@ -361,7 +356,7 @@ async function loadPanel(card, p) {
     <div class="tinfo"><span data-a="tmin"></span><span data-a="tcur"></span><span data-a="tmax"></span></div>
     <h4>Autocut <span class="pnote" style="text-transform:none;letter-spacing:0">— Pausen, Füllwörter, doppelte Wörter raus</span></h4>
     <div class="row">
-      <button type="button" class="sec" data-a="acrun">🔎 Analysieren</button>
+      <button type="button" class="sec" data-a="acrun">Analysieren</button>
       <label title="Stille, die länger ist, wird auf 0,25 s gekürzt">Pausen ab <input type="number" data-a="acpause" value="0.6" min="0.2" max="5" step="0.1" style="width:58px"> s</label>
       <label><input type="checkbox" data-a="ack-pauses" checked> Pausen</label>
       <label><input type="checkbox" data-a="ack-fillers" checked> Füllwörter</label>
@@ -374,7 +369,7 @@ async function loadPanel(card, p) {
       <button type="button" class="sec" data-a="acnone">alle aus</button>
       <span class="pnote" data-a="acnote"></span></div>
     <div class="aclist" data-a="aclist"></div>
-    <div class="row"><button type="button" data-a="render">🎬 Fertigen Clip rendern</button>
+    <div class="row"><button type="button" data-a="render">Fertigen Clip rendern</button>
       <button type="button" class="sec" data-a="reset">Zurücksetzen</button><span class="pnote" data-a="rnote"></span></div>
     <h4>Text</h4>
     <textarea data-a="cap"></textarea>
@@ -390,7 +385,7 @@ async function loadPanel(card, p) {
       <label><input type="radio" name="when-${esc(name)}" value="now" checked> sofort</label>
       <label><input type="radio" name="when-${esc(name)}" value="later"> geplant</label>
       <input type="datetime-local" data-a="at" disabled></div>
-    <div class="row"><button type="button" data-a="send">📱 An Handy senden</button></div>
+    <div class="row"><button type="button" class="primary" data-a="send">An Handy senden</button></div>
     <span class="perr" data-a="err"></span>
     <div class="plist" data-a="plist"></div>`;
   const q = s => p.querySelector(s);
@@ -673,8 +668,8 @@ function drawSig(S) {
   const span = (S.w.max - S.w.min) || 1;
   const bar = (sig, color, y0, hh) => { g.fillStyle = color; for (const [t, s] of sig) {
     const x = (t - S.w.min) / span * w; g.fillRect(x, y0 + hh * (1 - s), Math.max(2, w / 200), hh * s); } };
-  bar(S.audio, "#d8843f", 0, h / 2 - 1); bar(S.chat, "#9146ff", h / 2, h / 2);
-  g.fillStyle = "#666"; for (const c of S.cuts) g.fillRect((c - S.w.min) / span * w, h - 3, 1, 3);
+  bar(S.audio, "#76828D", 0, h / 2 - 1); bar(S.chat, "#4FB5B5", h / 2, h / 2);
+  g.fillStyle = "#76828D"; for (const c of S.cuts) g.fillRect((c - S.w.min) / span * w, h - 3, 1, 3);
 }
 
 // ------------------------------------------------------------------ autocut
@@ -738,7 +733,7 @@ function initAutocut(S) {
       S.acInfo = notes.join(" ");
       drawAcList(S); update(S);
     } catch (e) { S.acInfo = `<span class="perr">${esc(e.message)}</span>`; drawAc(S); }
-    b.disabled = false; b.textContent = "🔎 Analysieren";
+    b.disabled = false; b.textContent = "Analysieren";
   };
   q('[data-a="aclist"]').addEventListener("change", ev => {
     const i = ev.target.dataset.i; if (i === undefined) return;
@@ -776,7 +771,7 @@ function update(S) {
   const cls = bad => bad ? ' class="bad"' : "";
   q('[data-a="cnt"]').innerHTML =
     `<b${cls(!ck.ok.tiktok)}>TikTok ${ck.chars}/4000</b> · <b${cls(ck.chars > 2200)}>Insta ${ck.chars}/2200</b> · ` +
-    `<b${cls(ck.tags > 30)}>${ck.tags}/30 Hashtags</b> · 🔗 ${ck.links} Link${ck.links === 1 ? "" : "s"}`;
+    `<b${cls(ck.tags > 30)}>${ck.tags}/30 Hashtags</b> · ${ck.links} Link${ck.links === 1 ? "" : "s"}`;
   q('[data-a="threads"]').disabled = !ig;
   const unrendered = S.w.rendered === false;
   const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S);
@@ -792,7 +787,7 @@ function update(S) {
   else if (later && !q('[data-a="at"]').value) why = "Uhrzeit wählen";
   const send = q('[data-a="send"]');
   send.disabled = !!why || S.busy || !POSTING;
-  send.textContent = dirty && !S.locked ? "erst rendern" : "📱 An Handy senden";
+  send.textContent = dirty && !S.locked ? "erst rendern" : "An Handy senden";
   q('[data-a="err"]').textContent = (why && why !== "Plattform wählen" && why !== "Text fehlt") ? why : "";
   q('[data-a="render"]').disabled = S.locked || S.busy || !dirty;
   q('[data-a="reset"]').disabled = S.locked || S.busy;
@@ -857,7 +852,7 @@ function renderPosts(S) {
     if (st === "queued") head += ` · ${clock(rec.run_at)}`;
     let html = `<div>${head}</div>`;
     for (const [pl, r] of Object.entries(rec.results || {}))
-      html += `<div>${r.ok ? "✓" : "✗"} ${esc(pl)}: ${esc(r.msg || "")}</div>`;
+      html += `<div><span class="${r.ok ? "st-done" : "st-error"}">${r.ok ? "OK" : "FEHLER"}</span> ${esc(pl)}: ${esc(r.msg || "")}</div>`;
     if (!i && (rec.shots || []).length)
       html += `<div class="row">` + rec.shots.map(pl => `<a href="${BASE}/api/post/shot/${rec.id}/${pl}" target="_blank"><img loading="lazy" src="${BASE}/api/post/shot/${rec.id}/${pl}" alt="${esc(pl)}"></a>`).join("") + `</div>`;
     if (!i && st === "queued")
