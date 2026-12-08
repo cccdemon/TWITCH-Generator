@@ -106,6 +106,8 @@ def test_upload_queues_a_job_on_the_new_id(client, data, monkeypatch):
     vid = r.json()["vod_id"]
     assert seen == [(vid, True, "Mein Talk (1)", "engine")] and (data / vid / f"{vid}.mp4").stat().st_size == 4096
     assert client.put("/api/upload", params={"name": "a.mp4", "mode": "turbo"}, content=b"x").status_code == 400
+    assert client.put("/api/upload", params={"name": "short.mp4", "mode": "direct"}, content=b"y" * 10).status_code == 200
+    assert seen[-1][3] == "direct"
     assert not list(ingest.uploads_dir().iterdir())              # moved, no leftovers
     assert web._job_vod_id(vid) == vid
 

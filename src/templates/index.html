@@ -82,10 +82,13 @@
     <div class="row" style="margin-top:12px;align-items:center">
       <label style="margin:0">Analyse
         <select id="upmode" style="width:auto">
-          <option value="engine" {{ 'selected' if engine.mode == 'engine' }}>Highlight Engine — Gespräch, Erklärung (Talk, Tutorial, Vlog)</option>
-          <option value="legacy" {{ 'selected' if engine.mode == 'legacy' }}>bisherige Analyse — Spiel-Momente, Reaktionen</option>
+          <option value="direct" selected>Fertiger Short — keine Highlight-Suche, ganzes Video ist der Clip</option>
+          <option value="engine">Langes Video: Highlight Engine — Gespräch, Erklärung (Talk, Tutorial, Vlog)</option>
+          <option value="legacy">Langes Video: bisherige Analyse — Spiel-Momente, Reaktionen</option>
         </select></label>
     </div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Fertiger Short: nur Transkript (für Untertitel, Tags, Schnittkanten), danach direkt in „📱 Posten" kürzen, betexten und senden.
+      Hochkant-Videos behalten ihr ganzes Bild.</p>
     <div id="uplist" style="margin-top:10px"></div>
   </section>
   <script>

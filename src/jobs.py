@@ -32,7 +32,7 @@ class Job:
     finished: str = ""
     title: str = ""
     error: str = ""
-    mode: str = ""                    # "" = analysis path of the config, else legacy | engine
+    mode: str = ""                    # "" = analysis path of the config, else legacy | engine | direct
     _buf: io.StringIO = field(default_factory=io.StringIO)
     # runtime-only handles (not persisted)
     _proc: object = field(default=None, repr=False, compare=False)
@@ -111,7 +111,7 @@ class JobManager:
             vod=vod,
             no_upload=no_upload,
             title=title,
-            mode=mode if mode in ("legacy", "engine") else "",
+            mode=mode if mode in ("legacy", "engine", "direct") else "",
             created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         with self._lock:

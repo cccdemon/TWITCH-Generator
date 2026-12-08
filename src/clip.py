@@ -149,8 +149,8 @@ def pads(cfg: dict | None, moment) -> tuple[float, float]:
     Moments of the highlight engine (hint `highlight=…`) already carry their lead-in and
     lead-out, placed between words; everything else gets clip.pad_start / pad_end."""
     hints = moment.get("hints") if isinstance(moment, dict) else getattr(moment, "hints", "")
-    if str(hints or "").startswith("highlight="):
-        return 0.0, 0.0
+    if str(hints or "").startswith(("highlight=", "direct")):
+        return 0.0, 0.0            # "direct": the whole file is the clip, nothing to pad into
     c = (cfg or {}).get("clip") or {}
     return float(c.get("pad_start", 1.0)), float(c.get("pad_end", 1.0))
 
@@ -340,6 +340,21 @@ def cut_raw(source: Path, out_dir: Path, name: str, start: float, end: float) ->
     info = {"start": round(k, 3), "end": round(k + probe_duration(out), 3)}
     (out_dir / f"{name}.json").write_text(json.dumps(info), encoding="utf-8")
     return info
+
+
+def probe_size(path: Path) -> tuple[int, int] | None:
+    """Displayed width and height of the first video stream (rotation applied), or None."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height:stream_side_data=rotation", "-of", "json", str(path)],
+            capture_output=True, text=True, check=True).stdout
+        st = json.loads(out)["streams"][0]
+        w, h = int(st["width"]), int(st["height"])
+        rot = next((abs(int(float(d["rotation"]))) for d in st.get("side_data_list") or [] if "rotation" in d), 0)
+    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    return (h, w) if rot in (90, 270) else (w, h)
 
 
 def is_fragmented(path: Path) -> bool:

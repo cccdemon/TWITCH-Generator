@@ -203,7 +203,7 @@ def _moments_map(vod_id: str) -> dict[int, dict]:
 
 
 # Category names of both analysis paths as the clips page shows them.
-CAT_LABELS = {"funny": "Humor", "interesting": "Wissen", "exciting": "Spannung", "statement": "Aussage",
+CAT_LABELS = {"clip": "Eigenes Video", "funny": "Humor", "interesting": "Wissen", "exciting": "Spannung", "statement": "Aussage",
               "emotional": "Emotion", "skillful": "Können"}
 
 
@@ -533,9 +533,10 @@ async def upload_video(request: Request, name: str, no_upload: bool = True, mode
                        _: str = Depends(current_user)) -> JSONResponse:
     """Take a video file as the raw request body (streamed to disk, never held in memory)
     and queue it like a VOD. `name` is the original file name, `mode` the analysis path
-    for this video (legacy | engine, empty = the configured one)."""
-    if mode not in ("", "legacy", "engine"):
-        raise HTTPException(400, "mode must be legacy or engine")
+    for this video (legacy | engine, empty = the configured one) or `direct`: a finished
+    short, no highlight search, the whole video becomes one clip."""
+    if mode not in ("", "legacy", "engine", "direct"):
+        raise HTTPException(400, "mode must be legacy, engine or direct")
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name).strip("._") or "video"
     if Path(safe).suffix.lower() not in ingest.VIDEO_SUFFIXES:
         raise HTTPException(415, f"Dateityp nicht unterstützt — erlaubt: {', '.join(sorted(ingest.VIDEO_SUFFIXES))}")

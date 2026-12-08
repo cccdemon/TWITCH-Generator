@@ -133,14 +133,38 @@ def _with_kept(work: Path, moments: list) -> list:
     return list(moments) + kept
 
 
+MODES = ("legacy", "engine", "direct")
+
+
+def direct_moment(info, media: Path, work: Path, log) -> Moment | None:
+    """pipeline.mode "direct": the video already is the clip (a finished short). No
+    highlight search; one moment over the whole file, so cut, caption, tags and posting
+    work as for any clip. A portrait video keeps its whole frame unless regions were picked."""
+    dur = timing.probe_duration(media)
+    if dur <= 0:
+        log(f"[red]cannot read the length of {media.name}")
+        return None
+    size = clip_stage.probe_size(media)
+    if size and size[1] > size[0] and regions.load_vod(work) is None:
+        full = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+        try:
+            regions.save(work, {"layout": "crop", "cam": full, "game": full, "top": 0.5})
+            log(f"portrait video {size[0]}x{size[1]}: whole frame is kept (layout crop)")
+        except ValueError as e:
+            log(f"[yellow]could not preset the picture regions ({e})")
+    return Moment(start=0.0, end=round(dur, 3), category="clip", score=1.0,
+                  title=(info.title or info.vod_id)[:80],
+                  reason="Eigenes Video, ohne Highlight-Analyse übernommen", hints="direct")
+
+
 def apply_mode(cfg: dict, mode: str | None) -> dict:
     """Config with the analysis path forced for this run (`--mode`). The local model
     servers follow the path (engine = llama.cpp, legacy = Ollama); the cloud provider stays."""
-    if mode not in ("legacy", "engine"):
+    if mode not in MODES:
         return cfg
     out = dict(cfg)
     out["pipeline"] = {**(cfg.get("pipeline") or {}), "mode": mode}
-    if llm.provider(cfg) != "anthropic":
+    if mode != "direct" and llm.provider(cfg) != "anthropic":
         out["llm"] = {**(cfg.get("llm") or {}),
                       "provider": llm.PROVIDER_LLAMACPP if mode == "engine" else llm.PROVIDER_OLLAMA}
     return out
@@ -297,6 +321,7 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
     console.rule("[bold]3/7 Signals — Whisper ∥ chat ∥ audio ∥ vision")
     mx.stage("signals")
     vcfg = cfg.get("vision", {})
+    direct = (cfg.get("pipeline") or {}).get("mode") == "direct"
 
     def _chat():
         if local or not cfg.get("chat", {}).get("enabled", True):
@@ -325,7 +350,7 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
     vmode = vcfg.get("mode", "grid")
 
     def _vision():
-        if not vcfg.get("enabled", True) or vmode != "grid":
+        if direct or not vcfg.get("enabled", True) or vmode != "grid":
             return []
         try:
             frames = vision_stage.run(media, work, cfg, meter=meter, log=log)
@@ -356,7 +381,14 @@ def run_pipeline(vod_url: str, cfg: dict, *, no_upload: bool, console: Console =
     # pipeline.mode "engine": the highlight engine's path (ARCHITECTURE.md): windowed
     # semantic analysis, one global rating, deterministic 0..100 totals → highlights.json.
     # Anything else keeps the fusion pipeline below.
-    if (cfg.get("pipeline") or {}).get("mode") == "engine":
+    if direct:
+        console.rule("[bold]4/7 No highlight analysis — the video is the clip")
+        m = direct_moment(info, media, work, log)
+        moments = [m] if m else []
+        if moments:
+            score_stage.save_moments(_with_kept(work, moments), work / "moments.json")
+            log(f"1 clip over the whole video ({_fmt_dur(m.end)}), {len(segments)} transcript segments for captions and tags")
+    elif (cfg.get("pipeline") or {}).get("mode") == "engine":
         console.rule("[bold]4/7 Semantic analysis — windows, merge, rating, scoring")
         mx.stage("analyze")
         highlights = semantic_stage.run(segments, cfg, work, audio=audio_sig, chat=chat_sig,
@@ -507,8 +539,9 @@ def main(argv: list[str] | None = None) -> int:
     runp.add_argument("--vod", required=True, help="Twitch VOD url or id, or the path of a video file")
     runp.add_argument("--config", default=None)
     runp.add_argument("--no-upload", action="store_true", help="render clips, skip uploading")
-    runp.add_argument("--mode", choices=("legacy", "engine"), default=None,
-                      help="analysis path for this run (default: pipeline.mode of the config)")
+    runp.add_argument("--mode", choices=MODES, default=None,
+                      help="analysis path for this run (default: pipeline.mode of the config); "
+                           "direct = no highlight search, the whole video is one clip")
 
     stagep = sub.add_parser("stage", help="one stage of the highlight engine on a video already on disk")
     stagep.add_argument("name", choices=STAGES)

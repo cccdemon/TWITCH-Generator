@@ -53,6 +53,37 @@ def test_mode_flag_pairs_the_local_server_and_spares_the_cloud():
     assert main.apply_mode(local, None) is local
 
 
+def test_direct_mode_makes_the_whole_video_one_clip(data, monkeypatch):
+    from src import clip, regions
+    from src.models import VodInfo
+    work = data / "local-short-12345678"
+    work.mkdir()
+    media = work / "local-short-12345678.mp4"
+    monkeypatch.setattr(main.timing, "probe_duration", lambda p: 42.5)
+    monkeypatch.setattr(clip, "probe_size", lambda p: (1080, 1920))
+    m = main.direct_moment(VodInfo(vod_id=work.name, url="", title="Mein Short"), media, work, lambda s: None)
+    assert (m.start, m.end, m.category, m.title, m.hints) == (0.0, 42.5, "clip", "Mein Short", "direct")
+    assert clip.pads({"clip": {"pad_start": 1.5, "pad_end": 1.5}}, m) == (0.0, 0.0)
+    assert clip.clip_name(m) == "0_clip_Mein_Short"
+    spec = regions.load_vod(work)                       # portrait: whole frame, no facecam split
+    assert spec["layout"] == "crop" and spec["game"] == {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+
+    # landscape: regions stay untouched; picked regions are never overwritten
+    other = data / "local-wide-12345678"
+    other.mkdir()
+    monkeypatch.setattr(clip, "probe_size", lambda p: (1920, 1080))
+    main.direct_moment(VodInfo(vod_id=other.name, url=""), other / "x.mp4", other, lambda s: None)
+    assert regions.load_vod(other) is None
+    monkeypatch.setattr(main.timing, "probe_duration", lambda p: 0.0)
+    assert main.direct_moment(VodInfo(vod_id="x", url=""), media, work, lambda s: None) is None
+
+
+def test_direct_mode_leaves_the_model_server_alone():
+    local = {"llm": {"provider": "ollama"}}
+    out = main.apply_mode(local, "direct")
+    assert out["pipeline"]["mode"] == "direct" and out["llm"]["provider"] == "ollama"
+
+
 def test_job_carries_the_mode_into_the_command(monkeypatch):
     from src import jobs
     seen = {}
