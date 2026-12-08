@@ -1,9 +1,14 @@
 """TikTok and Instagram posting flows, driven through the real app UI.
 
 Mapped by hand on a Motorola Edge 30 Neo (1080x2400, Android 14, English UI),
-TikTok 47.7.x and Instagram 455.x. Elements are found by their visible label or
-resource id, coordinates only where the app exposes nothing better (TikTok's
-gallery selection circle). Any screen we don't recognise ends the run with a
+TikTok 47.7.x / 48.1.x and Instagram 455.x. Elements are found by their visible label,
+their widget class or a stable resource id, coordinates only where the app exposes
+nothing better (TikTok's gallery selection circle).
+
+TikTok's short resource ids ("gtc", "hb2", ...) are obfuscated and change with every
+app update (47.7 -> 48.1: gtc -> h0h, hb2 -> hi9), and the phone updates the app on
+its own. Never match on them: use text, class and position (tt_gallery_labels,
+tt_caption_field, tt_next_button). Any screen we don't recognise ends the run with a
 screenshot instead of guessing.
 
 dry_run walks the whole flow, fills in the caption and stops before the final
@@ -24,6 +29,28 @@ INSTAGRAM = "com.instagram.android"
 
 def _norm(s: str) -> str:
     return unicodedata.normalize("NFC", s).replace("⁠", "").strip()
+
+
+_DURATION = r"\d{1,2}:\d{2}(:\d{2})?"
+_GALLERY_TOP = 300        # px: below the gallery header; the status bar clock also looks like a duration
+
+
+def tt_gallery_labels(nodes: list[Node]) -> list[Node]:
+    """Duration labels of TikTok's gallery tiles, row by row. Empty unless the gallery is open."""
+    if not Phone.find(nodes, text="Recents"):
+        return []
+    hits = [n for n in Phone.find(nodes, text=_DURATION) if n.bounds[1] > _GALLERY_TOP]
+    return sorted(hits, key=lambda n: (n.bounds[1], n.bounds[0]))
+
+
+def tt_next_button(nodes: list[Node]) -> list[Node]:
+    """The gallery's "Next" / "Next (1)" button; it only exists once a video is selected."""
+    return [n for n in Phone.find(nodes, text=r"Next( \(\d+\))?") if n.clickable]
+
+
+def tt_caption_field(nodes: list[Node]) -> list[Node]:
+    """The description field of TikTok's post page: its only text input."""
+    return [n for n in nodes if n.cls.endswith("EditText")]
 
 
 class Flow:
@@ -160,8 +187,8 @@ class Flow:
         # Trailing space closes TikTok's hashtag suggestion list.
         self.p.type_text(caption.rstrip() + " ")
 
-    def check_caption(self, nodes: list[Node], rid: str, caption: str) -> None:
-        field = Phone.find(nodes, rid=rid)
+    def check_caption(self, nodes: list[Node], rid: str | None, caption: str, field: list[Node] | None = None) -> None:
+        field = field if field is not None else Phone.find(nodes, rid=rid)
         got = _norm(field[0].text) if field else ""
         first_line = _norm(caption.strip().splitlines()[0]) if caption.strip() else ""
         if first_line and not got.startswith(first_line[:40]):
@@ -173,6 +200,14 @@ class Flow:
                 self.shot_path.parent.mkdir(parents=True, exist_ok=True)
                 self.shot_path.write_bytes(self.p.screenshot())
             except (PhoneError, OSError):
+                pass
+            # the last UI tree next to the screenshot: after an app update it shows at once
+            # which element the flow no longer finds
+            try:
+                xml = getattr(self.p, "last_xml", "")
+                if xml:
+                    self.shot_path.with_suffix(".xml").write_text(xml, encoding="utf-8")
+            except OSError:
                 pass
         try:
             self.p.stop(self.pkg)
@@ -188,7 +223,9 @@ class TikTokFlow(Flow):
 
     def app_popups(self, nodes):
         f = Phone.find
-        for label in ("No thanks", "Not now", "Maybe later"):
+        # "Don't allow": TikTok's own requests for contacts / Facebook friends on the profile
+        # (typographic apostrophe in the app, hence the wildcard)
+        for label in ("No thanks", "Not now", "Maybe later", "Don.t allow"):
             hit = f(nodes, any_=label)
             if hit:
                 self.log(f"  TikTok-Popup: {label}")
@@ -229,8 +266,7 @@ class TikTokFlow(Flow):
             p.tap(self.wait(self.first(desc="Create"), "Create-Knopf"))
             p.tap(self.wait(self.first(rid="upload_hot_area"), "Kamera / Galerie-Knopf"))
 
-            labels = self.wait(lambda n: f(n, text="Recents") and f(n, rid="gtc", text=r"\d+:\d{2}"), "Galerie")
-            tiles = sorted(f(labels, rid="gtc", text=r"\d+:\d{2}"), key=lambda n: (n.bounds[1], n.bounds[0]))
+            tiles = self.wait(tt_gallery_labels, "Galerie")
             first = tiles[0]
             secs = label_seconds(first.text)
             if secs is None or abs(secs - dur_ms / 1000) > 1.5:
@@ -239,8 +275,7 @@ class TikTokFlow(Flow):
             x2, y2 = first.bounds[2], first.bounds[3]
             p.tap(x2 - 49, y2 - 310)
             time.sleep(1.5)
-            nxt = self.wait(lambda n: f(n, text=r"Next \(1\)") or (not f(n, text="Recents") and f(n, text="Next")),
-                            "Auswahl")
+            nxt = self.wait(tt_next_button, "Auswahl")
             p.tap(nxt[0])
 
             # Editor: "Next" next to "Story" / "Your Story" (TikTok renamed it; never tap Story).
@@ -248,14 +283,14 @@ class TikTokFlow(Flow):
             p.tap(f(ed, text="Next")[0])
 
             # Return the whole screen (`A and B` would return only B's nodes).
-            post = self.wait(lambda n: n if (f(n, rid="hb2") and f(n, text="Post")) else None,
+            post = self.wait(lambda n: n if (tt_caption_field(n) and f(n, text="Post")) else None,
                              "Post-Seite", timeout=40)
-            self.type_caption(caption, f(post, rid="hb2")[0])
+            self.type_caption(caption, tt_caption_field(post)[0])
             p.close_keyboard()  # BACK only if a keyboard is open; else it would leave the page
             time.sleep(1.5)
-            post = self.wait(lambda n: n if (f(n, text="Post") and f(n, rid="hb2")) else None,
+            post = self.wait(lambda n: n if (f(n, text="Post") and tt_caption_field(n)) else None,
                              "Post-Seite nach Text")
-            self.check_caption(post, "hb2", caption)
+            self.check_caption(post, None, caption, field=tt_caption_field(post))
             if not f(post, text="Everyone can view this post"):
                 raise PhoneError("TikTok: Sichtbarkeit ist nicht „Everyone“")
             if self.dry_run:
@@ -265,7 +300,7 @@ class TikTokFlow(Flow):
             act = self._activity()
             p.tap(f(post, text="Post")[0])
             self.log(f"  Post getippt, warte auf Upload ({act or '?'})")
-            return self.after_publish(lambda n: f(n, rid="hb2"), "Post-Seite schließt",
+            return self.after_publish(lambda n: tt_caption_field(n) and f(n, text="Post"), "Post-Seite schließt",
                                       settle=45, act_before=act)
         finally:
             self.finish()
