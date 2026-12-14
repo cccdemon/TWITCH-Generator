@@ -12,7 +12,8 @@ Layers belong to one clip and are stored with it (`posts.json`, key `layers`):
 `at` is a VOD second, like every time in the post panel; `length` 0 / None = as long
 as the asset (overlay images: until the end of the clip). Overlay boxes are fractions
 of the OUTPUT frame (x, y = top left corner, w = width; the height follows the asset's
-shape). Pure logic plus small file helpers; the ffmpeg part lives in clip.py.
+shape). Placement is free: x and y may be negative and w above 1, so an overlay can
+stick out of the frame; the renderer clips it. Pure logic plus small file helpers; the ffmpeg part lives in clip.py.
 """
 from __future__ import annotations
 
@@ -187,6 +188,9 @@ def empty_layers() -> dict:
     return {"main_volume": 1.0, "audio": [], "overlays": []}
 
 
+OVERLAY_MAX_W = 2.0
+
+
 def validate_layers(layers, start: float, end: float) -> dict | None:
     """Layers as sent by the client → checked and clamped, or None when there is nothing
     to add. Raises ValueError with a message for the user."""
@@ -228,8 +232,9 @@ def validate_layers(layers, start: float, end: float) -> dict | None:
         out["audio"].append(o)
     for row in overlays:
         entry, o = base(row, ("image", "video"), "Overlay")
-        w = _num(row.get("w", 1.0), 0.05, 1.0, 1.0)
-        o.update(x=round(_num(row.get("x", 0.0), 0.0, 1.0 - w, 0.0), 4), y=round(_num(row.get("y", 0.0), 0.0, 0.98, 0.0), 4),
+        # free placement: an overlay may be wider than the frame and stick out on any side
+        w = _num(row.get("w", 1.0), 0.05, OVERLAY_MAX_W, 1.0)
+        o.update(x=round(_num(row.get("x", 0.0), 0.02 - w, 0.98, 0.0), 4), y=round(_num(row.get("y", 0.0), -4.0, 0.98, 0.0), 4),
                  w=round(w, 4), opacity=round(_num(row.get("opacity", 1.0), 0.05, 1.0, 1.0), 3),
                  sound=bool(row.get("sound")) and entry["kind"] == "video" and bool(entry.get("has_audio")),
                  volume=round(_num(row.get("volume", 1.0), 0.0, 2.0, 1.0), 3))

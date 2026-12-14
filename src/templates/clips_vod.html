@@ -59,7 +59,14 @@
   .post h4 .pnote { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); margin-left:6px; }
   .post .pv { width:100%; max-height:62vh; display:block; }
   .pvrow { display:flex; gap:12px; align-items:flex-start; }
-  .pvwrap { position:relative; flex:1; min-width:0; }
+  .pvwrap { position:relative; min-width:0; }
+  /* two monitors: what was recorded, and what comes out */
+  .mon { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .mon.src { flex:1; }
+  .mon.out { flex:none; }
+  .mlab { font-family:var(--rdoc-font-mono); font-size:var(--rdoc-caption-size); text-transform:uppercase; letter-spacing:.08em; color:var(--acc2); }
+  .mlab small { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); color:var(--mut, inherit); margin-left:6px; }
+  @media (max-width:900px) { .pvrow { flex-direction:column; } .post .mini { height:auto; width:min(100%, 360px); } }
   .cov { position:absolute; inset:0; pointer-events:none; }
   /* crop frames: facecam = Patina, content = Off White; each carries its name */
   .cbox { position:absolute; border:2px solid; pointer-events:auto; cursor:move; touch-action:none; }
@@ -69,7 +76,7 @@
   .cbox.cam .tag, .cbox.cam .rz { background:var(--acc2); }
   .cbox.game .tag, .cbox.game .rz { background:var(--rdoc-offwhite); }
   .cbox .rz { position:absolute; right:-8px; bottom:-8px; width:16px; height:16px; cursor:nwse-resize; touch-action:none; }
-  .mini { width:min(18vw, 252px); aspect-ratio:9/16; height:auto; background:var(--rdoc-space); border:1px solid var(--line); flex:none; }
+  .mini { height:min(62vh, 760px); width:auto; max-width:44vw; aspect-ratio:9/16; background:var(--rdoc-space); border:1px solid var(--line); flex:none; touch-action:none; }
   .seg button.on { border-color:var(--acc2); color:var(--acc2); }
   /* timeline: Graphite track, the cut is Patina (structure), handles Off White */
   /* zoomed in, everything outside the view is clipped left and right; the handles still stand out above and below */
@@ -385,9 +392,10 @@ async function loadPanel(card, p) {
   p.innerHTML = `
     <h4><span class="n">1</span>Schnitt <span class="pnote">— Anfang und Ende mit den Griffen setzen</span></h4>
     <div class="pvrow">
-      <div class="pvwrap"><video class="pv" playsinline preload="metadata"></video>
-        <div class="cov" style="display:none"><div class="cbox game"><span class="tag">Inhalt</span><div class="rz"></div></div><div class="cbox cam"><span class="tag">Facecam</span><div class="rz"></div></div></div></div>
-      <canvas class="mini" width="432" height="768" style="display:none" title="So sieht das Hochformat aus"></canvas>
+      <div class="mon src"><span class="mlab">Quelle</span><div class="pvwrap"><video class="pv" playsinline preload="metadata"></video>
+        <div class="cov" style="display:none"><div class="cbox game"><span class="tag">Inhalt</span><div class="rz"></div></div><div class="cbox cam"><span class="tag">Facecam</span><div class="rz"></div></div></div></div></div>
+      <div class="mon out" style="display:none"><span class="mlab">Ergebnis<small>Overlays hier greifen und verschieben</small></span>
+        <canvas class="mini" width="540" height="960" style="display:none" title="So sieht das Hochformat aus"></canvas></div>
     </div>
     <div class="row"><button type="button" class="sec" data-a="play">▶ Vorschau In→Out</button>
       <label title="Griffe rasten im Umkreis von 0,4 s an Satzgrenzen ein (Alt beim Ziehen: aus)"><input type="checkbox" data-a="snap"> an Sätzen einrasten</label>
@@ -584,6 +592,7 @@ async function loadPanel(card, p) {
   initCrop(S);
   initSegs(S);
   initLayers(S);
+  initOvDrag(S);
   fmtApply(S);
   p.querySelectorAll("[data-fmt]").forEach(b => b.onclick = () => {
     if (S.fmt === b.dataset.fmt) return;
@@ -691,8 +700,8 @@ function gameAspect(S, c) { return c.layout === "split" ? outAR(S) / (1 - c.top)
 function fmtApply(S) {                 // buttons, the small picture's shape, and a re-fit of the frames
   S.p.querySelectorAll("[data-fmt]").forEach(b => b.classList.toggle("on", b.dataset.fmt === S.fmt));
   const cv = S.q(".mini"), land = S.fmt === "landscape";
-  cv.width = land ? 768 : 432; cv.height = land ? 432 : 768;
-  cv.style.aspectRatio = land ? "16/9" : "9/16"; cv.style.width = land ? "min(30vw, 420px)" : "";
+  cv.width = land ? 960 : 540; cv.height = land ? 540 : 960;
+  cv.style.aspectRatio = land ? "16/9" : "9/16"; cv.style.width = land ? "min(44vw, 900px)" : ""; cv.style.height = land ? "auto" : "";
   cv.title = land ? "So sieht das Querformat aus" : "So sieht das Hochformat aus";
 }
 function freeBox(b) {                   // any shape, kept inside the frame
@@ -802,6 +811,7 @@ function showCrop(S, on) {
   const src = S.w.mode === "source";
   S.q(".cov").style.display = on && src ? "" : "none";
   S.q(".mini").style.display = on && src ? "" : "none";
+  S.q(".mon.out").style.display = on && src ? "" : "none";
   S.q('[data-a="cropsec"]').style.display = src ? "" : "none";
   if (on && src) { layoutCrop(S); drawCrop(S); }
 }
@@ -932,6 +942,62 @@ function ovBox(S, o) {                      // overlay box in fractions of the o
   const a = layAsset(S, o.asset), ar = (a && a.width && a.height) ? a.width / a.height : 16 / 9;
   return {x: o.x, y: o.y, w: o.w, h: o.w * outAR(S) / ar};
 }
+function ovLimit(S, o) {                    // free placement; a strip always stays in the picture
+  o.w = Math.max(0.05, Math.min(2, o.w));
+  const h = ovBox(S, o).h;
+  o.x = Math.max(0.05 - o.w, Math.min(0.95, o.x)); o.y = Math.max(0.03 - h, Math.min(0.97, o.y));
+}
+function ovHit(S, fx, fy) {                 // topmost overlay shown at the playhead under a point of the output picture
+  if (!S.layers || S.cur === undefined) return -1;
+  for (let i = S.layers.overlays.length - 1; i >= 0; i--) { const o = S.layers.overlays[i], off = S.cur - o.at;
+    if (off < 0 || off >= layLen(S, o, true)) continue;
+    const b = ovBox(S, o);
+    if (fx >= b.x && fx <= b.x + b.w && fy >= b.y && fy <= b.y + b.h) return i; }
+  return -1;
+}
+// Overlays are placed in the small output picture itself: drag = move, lower right corner
+// or wheel = size. Edges and the middle catch; Shift switches that off.
+function initOvDrag(S) {
+  const cv = S.q(".mini"), SNAP = 0.015, GRIP = 0.09;
+  const at = ev => { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]; };
+  const onGrip = (b, fx, fy) => fx > b.x + b.w - Math.min(GRIP, b.w / 2) && fy > b.y + b.h - Math.min(GRIP * outAR(S), b.h / 2);
+  cv.addEventListener("pointerdown", ev => {
+    const [fx, fy] = at(ev), i = ovHit(S, fx, fy);
+    S.ovSel = i;
+    if (i < 0) return;
+    ev.preventDefault();
+    try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+    const o = S.layers.overlays[i];
+    S.ovDrag = {i, size: onGrip(ovBox(S, o), fx, fy), fx, fy, x: o.x, y: o.y, w: o.w};
+  });
+  cv.addEventListener("pointermove", ev => {
+    const d = S.ovDrag, [fx, fy] = at(ev);
+    if (!d) { const i = ovHit(S, fx, fy);
+      cv.style.cursor = i < 0 ? "" : (onGrip(ovBox(S, S.layers.overlays[i]), fx, fy) ? "nwse-resize" : "move"); return; }
+    const o = S.layers.overlays[d.i];
+    if (!o) return;
+    if (d.size) o.w = d.w + (fx - d.fx);
+    else {
+      o.x = d.x + fx - d.fx; o.y = d.y + fy - d.fy;
+      if (!ev.shiftKey) { const b = ovBox(S, o);
+        for (const [edge, to] of [[b.x + b.w / 2, 0.5], [b.x, 0], [b.x + b.w, 1]]) if (Math.abs(edge - to) < SNAP) { o.x += to - edge; break; }
+        for (const [edge, to] of [[b.y + b.h / 2, 0.5], [b.y, 0], [b.y + b.h, 1]]) if (Math.abs(edge - to) < SNAP) { o.y += to - edge; break; } }
+    }
+    ovLimit(S, o); o.pos = "";
+  });
+  const up = () => { const d = S.ovDrag; S.ovDrag = null; if (d) { drawLayers(S); update(S); } };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("wheel", ev => {
+    const [fx, fy] = at(ev), i = ovHit(S, fx, fy);
+    if (i < 0) return;
+    ev.preventDefault();
+    const o = S.layers.overlays[i], b = ovBox(S, o), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    o.w = Math.max(0.05, Math.min(2, o.w * (ev.deltaY < 0 ? 1.04 : 1 / 1.04)));
+    const n = ovBox(S, o);
+    o.x = cx - n.w / 2; o.y = cy - n.h / 2; ovLimit(S, o); o.pos = ""; S.ovSel = i;
+    clearTimeout(S.ovWheel); S.ovWheel = setTimeout(() => { drawLayers(S); update(S); }, 250);
+  }, {passive: false});
+}
 function ovPlace(S, o, pos) {
   const h = ovBox(S, o).h, cx = (1 - o.w) / 2;
   const map = {full: [0, 0], top: [cx, 0.04], mid: [cx, (1 - h) / 2], bottom: [cx, 0.96 - h], tl: [0.04, 0.04], tr: [0.96 - o.w, 0.04],
@@ -971,7 +1037,10 @@ function drawLayers(S) {
       `<label>Dauer s ${num("overlays", i, "length", o.length || "", 0.1, vid ? "leer = ganzes Video" : "leer = bis zum Ende des Clips")}</label>` +
       `<label>Lage <select data-g="overlays" data-i="${i}" data-f="pos">` + Object.entries(OV_POS).map(([k, v]) => `<option value="${k}"${o.pos === k ? " selected" : ""}>${v}</option>`).join("") +
       `${o.pos ? "" : `<option value="" selected>frei</option>`}</select></label>` +
-      `<label>Breite % ${num("overlays", i, "wpct", Math.round(o.w * 100), 1, "Breite in Prozent der Bildbreite", 100)}</label>` +
+      `<label>X % <input type="number" data-g="overlays" data-i="${i}" data-f="xpct" value="${Math.round(o.x * 1000) / 10}" step="0.5" title="linke Kante, in Prozent der Bildbreite vom linken Rand; negativ = ragt links hinaus"></label>` +
+      `<label>Y % <input type="number" data-g="overlays" data-i="${i}" data-f="ypct" value="${Math.round(o.y * 1000) / 10}" step="0.5" title="obere Kante, in Prozent der Bildhöhe vom oberen Rand; negativ = ragt oben hinaus"></label>` +
+      `<label>Breite % ${num("overlays", i, "wpct", Math.round(o.w * 100), 1, "Breite in Prozent der Bildbreite; über 100 = größer als das Bild", 200)}</label>` +
+      `<button type="button" class="sec" data-show="${i}" title="Abspielposition auf den Anfang dieses Overlays setzen, damit es im Vorschaubild zu sehen und zu greifen ist">zeigen</button>` +
       `<label>Deckkraft % ${num("overlays", i, "opct", Math.round(o.opacity * 100), 5, "100 = deckend", 100)}</label>` +
       (vid && a.has_audio ? `<label><input type="checkbox" data-g="overlays" data-i="${i}" data-f="sound" ${o.sound ? "checked" : ""}> mit Ton</label>` : "") +
       `<button type="button" class="sec" data-del="overlays:${i}">Entfernen</button></div>`; }).join("");
@@ -1004,7 +1073,7 @@ function initLayers(S) {
     if (S.layers.overlays.length >= 8) { note.textContent = "Höchstens 8 Overlays je Clip."; return; }
     const o = {asset: a.name, at: now(), length: a.kind === "image" ? 3 : null, x: 0, y: 0, w: 0.9, opacity: 1, sound: false, volume: 1};
     ovPlace(S, o, "mid"); S.layers.overlays.push(o);
-    note.textContent = `Overlay „${a.name}" ab ${tfmt(now(), true)} angelegt. Lage und Breite unten einstellen; das Hochformat-Bild rechts zeigt es.`; drawLayers(S); update(S); };
+    note.textContent = `Overlay „${a.name}" ab ${tfmt(now(), true)} angelegt. Im kleinen Bild rechts mit der Maus verschieben, an der Ecke unten rechts oder mit dem Mausrad die Größe ändern.`; drawLayers(S); update(S); };
   q('[data-a="lupload"]').onclick = () => q('[data-a="lfile"]').click();
   q('[data-a="lfile"]').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
     note.textContent = `lädt „${f.name}" hoch …`;
@@ -1052,13 +1121,19 @@ function initLayers(S) {
     else if (d.f === "length") row.length = parseFloat(v) > 0 ? parseFloat(v) : null;
     else if (d.f === "loop" || d.f === "sound") row[d.f] = ev.target.checked;
     else if (d.f === "pos") { if (v) ovPlace(S, row, v); }
-    else if (d.f === "wpct") { row.w = Math.max(0.05, Math.min(1, (parseFloat(v) || 100) / 100)); ovPlace(S, row, row.pos || "mid"); }
+    else if (d.f === "xpct" || d.f === "ypct") { row[d.f[0]] = (parseFloat(v) || 0) / 100; row.pos = ""; ovLimit(S, row); }
+    else if (d.f === "wpct") { const b = ovBox(S, row);
+      row.w = Math.max(0.05, Math.min(2, (parseFloat(v) || 100) / 100));
+      if (row.pos) ovPlace(S, row, row.pos);                      // a preset stays a preset
+      else { const n = ovBox(S, row); row.x = b.x + (b.w - n.w) / 2; row.y = b.y + (b.h - n.h) / 2; ovLimit(S, row); } }
     else if (d.f === "opct") row.opacity = Math.max(0.05, Math.min(1, (parseFloat(v) || 100) / 100));
     else if (d.f === "fade_in" || d.f === "fade_out") row[d.f] = Math.max(0, Math.min(10, parseFloat(v) || 0));
     drawLayers(S); update(S); });
-  list.addEventListener("click", ev => { const set = ev.target.dataset.set, del = ev.target.dataset.del;
-    if (set) { const [g, i] = set.split(":"); S.layers[g][+i].at = now(); drawLayers(S); update(S); }
-    else if (del) { const [g, i] = del.split(":"); S.layers[g].splice(+i, 1); laySync(S, S.cur, true); drawLayers(S); update(S); } });
+  list.addEventListener("click", ev => { const set = ev.target.dataset.set, del = ev.target.dataset.del, show = ev.target.dataset.show;
+    if (show !== undefined) { const o = S.layers.overlays[+show]; if (!o) return;
+      S.ovSel = +show; seek(S, Math.max(S.inT, Math.min(S.outT - 0.05, o.at + 0.02))); }
+    else if (set) { const [g, i] = set.split(":"); S.layers[g][+i].at = now(); drawLayers(S); update(S); }
+    else if (del) { const [g, i] = del.split(":"); S.layers[g].splice(+i, 1); S.ovSel = -1; laySync(S, S.cur, true); drawLayers(S); update(S); } });
 }
 // Preview: extra sound plays along with the preview video, overlays are painted into the
 // portrait picture. Browsers cannot go above 100 % volume; the render can.
@@ -1100,7 +1175,12 @@ function layDraw(S, g, cv) {
     if (as.kind === "video" && S.pv.paused && Math.abs((el.currentTime || 0) - off) > 0.2) { try { el.currentTime = off; } catch (e) {} }
     g.globalAlpha = o.opacity;
     try { g.drawImage(el, b.x * cv.width, b.y * cv.height, b.w * cv.width, b.h * cv.height); } catch (e) {}
-    g.globalAlpha = 1; });
+    g.globalAlpha = 1;
+    if (i !== S.ovSel) return;
+    const col = S.ovCol || (S.ovCol = getComputedStyle(S.p).getPropertyValue("--acc2").trim());
+    const x = b.x * cv.width, y = b.y * cv.height, w = b.w * cv.width, h = b.h * cv.height, k = Math.min(22, w / 2, h / 2);
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3;
+    g.strokeRect(x, y, w, h); g.fillRect(x + w - k, y + h - k, k, k); });
 }
 // ------------------------------------------------------------- timeline zoom
 // S.v0..S.v1 is the part of the timeline range (S.w.min..S.w.max) that is on screen.

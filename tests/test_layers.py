@@ -38,7 +38,11 @@ def test_validation_clamps_and_explains(lib):
     assert out["main_volume"] == 2.0
     a, o = out["audio"][0], out["overlays"][0]
     assert a["at"] == 100.0 and a["volume"] == 0.3 and a["fade_in"] == 10.0 and a["loop"] is True and a["length"] is None
-    assert o["x"] == 0.5 and o["w"] == 0.5 and o["sound"] is False            # kept inside the frame; a still has no sound
+    assert o["x"] == 0.9 and o["w"] == 0.5 and o["sound"] is False            # may stick out of the frame; a still has no sound
+    free = assets.validate_layers({"overlays": [{"asset": "logo.png", "at": 101, "x": -0.3, "y": -0.2, "w": 1.6},
+                                                {"asset": "logo.png", "at": 101, "x": -9, "y": 5, "w": 9}]}, 100.0, 110.0)["overlays"]
+    assert (free[0]["x"], free[0]["y"], free[0]["w"]) == (-0.3, -0.2, 1.6)
+    assert (free[1]["x"], free[1]["y"], free[1]["w"]) == (-1.98, 0.98, 2.0)   # a strip of it always stays in the picture
     assert assets.validate_layers(None, 0, 1) is None
     assert assets.validate_layers({"main_volume": 1.0, "audio": [], "overlays": []}, 0, 1) is None    # nothing to add
     assert assets.validate_layers({"main_volume": 0.5}, 0, 1)["main_volume"] == 0.5
