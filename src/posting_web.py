@@ -382,7 +382,59 @@ def post_trim(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
     crop = body.get("crop")
     return JSONResponse({"window": _trim_call(posting.apply_trim, vod, clip, start, end, crop=crop,
                                               cuts=body.get("cuts"), crops=body.get("crops"),
-                                              layers=body.get("layers"))})
+                                              layers=body.get("layers"), fmt=body.get("format"))})
+
+
+@router.post("/api/post/{vod}/{clip}/split")
+def post_split(request: Request, vod: str, clip: str, body: dict = Body(default={})) -> JSONResponse:
+    """Cut the rendered clip into parts of at most `max_len` seconds, each a clip of its
+    own with the same text and tags plus "(Teil i/n)"."""
+    _user(request)
+    vdir = _vod_dir(vod)
+    try:
+        max_len = float(body.get("max_len", 60))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "max_len fehlt")
+    entry = posting.PostStore(vdir).get(clip)
+    caption = entry["caption"] or _suggested_caption(clip, _moments(vod), entry["ai_tags"] or [])
+    parts = _trim_call(posting.split_clip, vod, clip, max_len, caption)
+    return JSONResponse({"parts": parts})
+
+
+@router.post("/api/post/{vod}/{clip}/fxsample")
+def post_fxsample(request: Request, vod: str, clip: str, body: dict = Body(default={})):
+    """Ten seconds of the clip's sound from `at` on, with the given processing (or, with
+    `fx: null`, untouched) - to hear a setting before rendering."""
+    import hashlib
+
+    from fastapi.responses import FileResponse
+
+    from . import assets
+    from . import clip as clip_stage
+
+    _user(request)
+    vdir = _vod_dir(vod)
+    _require_clip(vod, clip)
+    w = posting.window(vdir, clip, _moments(vod), load_config())
+    if w["mode"] != "source":
+        raise HTTPException(409, "Hörprobe braucht das Rohstück oder das Original-Video dieses Clips.")
+    try:
+        at = max(w["min"], min(w["max"] - 1.0, float(body.get("at", w["start"]))))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "at ungültig")
+    fx = assets.validate_fx(body.get("fx")) if body.get("fx") is not None else None
+    raw = posting.raw_info(vdir, clip)
+    src, pos = (posting.raw_path(vdir, clip), at - raw["start"]) if raw else (posting._source(vdir), at)
+    key = hashlib.sha1(json.dumps([clip, round(at, 1), fx], sort_keys=True).encode()).hexdigest()[:12]
+    out = vdir / "preview" / f"fx_{key}.m4a"
+    if not out.is_file():
+        for old in sorted(out.parent.glob("fx_*.m4a"))[:-20] if out.parent.is_dir() else []:
+            old.unlink(missing_ok=True)
+        try:
+            clip_stage.audio_sample(src, pos, min(10.0, w["max"] - at), out, fx)
+        except Exception as e:  # noqa: BLE001 — ffmpeg failure
+            raise HTTPException(500, f"Hörprobe fehlgeschlagen: {e}") from e
+    return FileResponse(out, media_type="audio/mp4", headers={"Cache-Control": "no-store"})
 
 
 # ----------------------------------------------------------- media library ----

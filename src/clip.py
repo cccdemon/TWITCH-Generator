@@ -341,8 +341,10 @@ def _layers_graph(layers: dict, keep: list[tuple[float, float]], total: float, v
     v = vlabel
     tracks: list[str] = []
     main_vol = float(layers.get("main_volume", 1.0))
+    fx = layers.get("fx") or {}
     if alabel:
-        g.append(f"{alabel}volume={main_vol:.3f}[lmain]")
+        # sound processing belongs to the original track only: music and effects stay as they are
+        g.append(f"{alabel}" + ",".join(assets.fx_chain(fx) + [f"volume={main_vol:.3f}"]) + "[lmain]")
         tracks.append("[lmain]")
 
     def sound(i: int, t0: float, length: float, vol: float, fade_in: float, fade_out: float, tag: str) -> None:
@@ -400,7 +402,7 @@ def _layers_graph(layers: dict, keep: list[tuple[float, float]], total: float, v
     # normalize=0: every track keeps the level that was set; the limiter only catches peaks.
     # apad + atrim pin the sound to the picture's length whatever the tracks' lengths are.
     g.append("".join(tracks) + f"amix=inputs={len(tracks)}:normalize=0:dropout_transition=0,"
-             f"alimiter=limit=0.97,apad,atrim=0:{total:.3f}[lmix]")
+             + ",".join(assets.fx_master(fx)) + f",apad,atrim=0:{total:.3f}[lmix]")
     return inputs, ";".join(g), v, "[lmix]"
 
 
@@ -423,6 +425,7 @@ def render_custom(
     keep: list[tuple[float, float]] | None = None,
     changes: list[dict] | None = None,
     layers: dict | None = None,
+    keyframes: list[float] | None = None,
 ) -> Path:
     """Render one clip from an explicit trim window + crop regions (GUI editor).
 
@@ -439,6 +442,8 @@ def render_custom(
     game/top until the next change. Hard cut, no transition.
     `layers`: extra sound tracks and overlays (assets.validate_layers; times in VOD
     seconds). They are placed on the finished clip's timeline and mixed in the same pass.
+    `keyframes`: seconds of the finished clip that must start on a keyframe, so the
+    file can be split there by stream copy (split_parts).
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     start = max(0.0, float(start))
@@ -518,14 +523,47 @@ def render_custom(
             cmd += ["-map", acut]
 
     tmp = out_path.with_suffix(".mp4.part")
+    force = ["-force_key_frames", ",".join(f"{k:.3f}" for k in sorted(keyframes))] if keyframes else []
     cmd += [
-        *_venc(),
+        *_venc(), *force,
         "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart", "-f", "mp4", str(tmp),
     ]
     subprocess.run(cmd, check=True)
     os.replace(tmp, out_path)
     return out_path
+
+
+def split_parts(master: Path, points: list[float], out_stem: Path) -> list[Path]:
+    """Cut a rendered clip at `points` (seconds; each must be a keyframe, see
+    render_custom(keyframes=…)) into `<out_stem>_teil01.mp4`, … by stream copy: the parts
+    are the master's own pictures, nothing is encoded again."""
+    total = probe_duration(master)
+    edges = [0.0] + sorted(points) + [total]
+    out = []
+    for i, (a, b) in enumerate(zip(edges, edges[1:]), 1):
+        part = out_stem.with_name(f"{out_stem.name}_teil{i:02d}.mp4")
+        tmp = part.with_suffix(".mp4.part")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{a:.3f}", "-i", str(master),
+                        "-t", f"{b - a:.3f}", "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                        "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-f", "mp4", str(tmp)], check=True)
+        os.replace(tmp, part)
+        out.append(part)
+    return out
+
+
+def audio_sample(source: Path, pos: float, length: float, out: Path, fx: dict | None) -> Path:
+    """A short piece of the sound with (or, fx=None, without) the processing applied, for
+    listening before a render."""
+    from . import assets
+    out.parent.mkdir(parents=True, exist_ok=True)
+    chain = (assets.fx_chain(fx) + assets.fx_master(fx)) if fx else ["anull"]
+    tmp = out.with_suffix(".part.m4a")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{max(0.0, pos):.3f}", "-t", f"{length:.3f}",
+                    "-i", str(source), "-vn", "-af", ",".join(chain), "-c:a", "aac", "-b:a", "128k", "-f", "mp4", str(tmp)],
+                   check=True, capture_output=True, timeout=120)
+    os.replace(tmp, out)
+    return out
 
 
 # ------------------------------------------------------------- raw pieces

@@ -127,6 +127,62 @@ def _num(v, lo: float, hi: float, default: float) -> float:
         return default
 
 
+# Sound processing of the original sound track. Each entry is an ffmpeg filter chain; the
+# order here is the order they are applied in (clean first, then shape, then level).
+FX = {
+    "highpass": "Rumpeln entfernen",
+    "denoise": "Rauschen mindern",
+    "gate": "Pausen stumm (Gate)",
+    "deesser": "Zischlaute dämpfen",
+    "clarity": "Stimme klarer",
+    "compressor": "Kompressor",
+    "normalize": "Lautheit normalisieren",
+}
+_DENOISE = {1: 8, 2: 14, 3: 22}            # dB of reduction: leicht / mittel / stark
+
+
+def validate_fx(fx) -> dict:
+    """Sound-processing switches as sent by the client → only what is switched on."""
+    if not isinstance(fx, dict):
+        return {}
+    out = {k: True for k in FX if k != "denoise" and fx.get(k)}
+    try:
+        level = int(fx.get("denoise") or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level in _DENOISE:
+        out["denoise"] = level
+    return out
+
+
+def fx_chain(fx: dict | None) -> list[str]:
+    """ffmpeg filters for the original sound, without the loudness step (that one is
+    applied to the finished mix, see fx_master)."""
+    fx = fx or {}
+    chain = []
+    if fx.get("highpass"):
+        chain.append("highpass=f=80")
+    if fx.get("denoise") in _DENOISE:
+        chain.append(f"afftdn=nr={_DENOISE[fx['denoise']]}:nf=-30:tn=1")
+    if fx.get("gate"):
+        chain.append("agate=threshold=0.02:ratio=3:attack=10:release=250")
+    if fx.get("deesser"):
+        chain.append("deesser=i=0.4")
+    if fx.get("clarity"):
+        chain += ["equalizer=f=250:t=q:w=1:g=-2", "equalizer=f=3200:t=q:w=1.2:g=3"]
+    if fx.get("compressor"):
+        chain.append("acompressor=threshold=-20dB:ratio=3:attack=5:release=150:makeup=3")
+    return chain
+
+
+def fx_master(fx: dict | None) -> list[str]:
+    """Last step on the whole mix: loudness to -14 LUFS (what the platforms play at) or,
+    without it, only a limiter against clipping."""
+    if (fx or {}).get("normalize"):
+        return ["loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000"]     # loudnorm works at 192 kHz
+    return ["alimiter=limit=0.97"]
+
+
 def empty_layers() -> dict:
     return {"main_volume": 1.0, "audio": [], "overlays": []}
 
@@ -138,7 +194,8 @@ def validate_layers(layers, start: float, end: float) -> dict | None:
         return None
     if not isinstance(layers, dict):
         raise ValueError("Ebenen: ungültige Angabe")
-    out = {"main_volume": round(_num(layers.get("main_volume", 1.0), 0.0, 2.0, 1.0), 3), "audio": [], "overlays": []}
+    out = {"main_volume": round(_num(layers.get("main_volume", 1.0), 0.0, 2.0, 1.0), 3), "audio": [], "overlays": [],
+           "fx": validate_fx(layers.get("fx"))}
     audio, overlays = layers.get("audio") or [], layers.get("overlays") or []
     if not isinstance(audio, list) or not isinstance(overlays, list):
         raise ValueError("Ebenen: ungültige Angabe")
@@ -177,7 +234,7 @@ def validate_layers(layers, start: float, end: float) -> dict | None:
                  sound=bool(row.get("sound")) and entry["kind"] == "video" and bool(entry.get("has_audio")),
                  volume=round(_num(row.get("volume", 1.0), 0.0, 2.0, 1.0), 3))
         out["overlays"].append(o)
-    if not out["audio"] and not out["overlays"] and abs(out["main_volume"] - 1.0) < 0.005:
+    if not out["audio"] and not out["overlays"] and not out["fx"] and abs(out["main_volume"] - 1.0) < 0.005:
         return None
     return out
 

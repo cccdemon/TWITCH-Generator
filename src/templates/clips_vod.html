@@ -375,6 +375,7 @@ async function loadPanel(card, p) {
   const S = {card, p, name, url, w: d.window, inT: d.window.start, outT: d.window.end,
              cuts: [], audio: [], chat: [], posts: d.posts, locked: d.locked, proxy: false, busy: false,
              cropDefault: d.crop_default};
+  S.fmt = S.w.format || "portrait";
   segInit(S);
   S.v0 = S.w.min; S.v1 = S.w.max;
   layInit(S);
@@ -406,7 +407,11 @@ async function loadPanel(card, p) {
       <span class="pnote">Mausrad = Zoom · Shift + Mausrad = schieben · Griff: ←/→ feiner, je näher der Zoom</span></div>
     <div data-a="cropsec" style="display:none">
     <h4><span class="n">2</span>Bild <span class="pnote">— was vom Bild ins Hochformat kommt; Rahmen oben in der Vorschau ziehen, Ecke = Größe</span></h4>
-    <div class="row seg" data-a="croprow" style="margin-top:10px">
+    <div class="row seg" style="margin-top:10px">
+      <span class="pnote">Format</span>
+      <button type="button" class="sec" data-fmt="portrait" title="1080 × 1920, für TikTok, Reels, Shorts">Hochkant 9:16</button>
+      <button type="button" class="sec" data-fmt="landscape" title="1920 × 1080, für YouTube-Langformat">Quer 16:9</button></div>
+    <div class="row seg" data-a="croprow">
       <button type="button" class="sec" data-l="split">Facecam oben + Inhalt</button>
       <button type="button" class="sec" data-l="crop">nur Inhalt</button>
       <button type="button" class="sec" data-a="cropdef">Standard des Videos</button></div>
@@ -434,6 +439,20 @@ async function loadPanel(card, p) {
     <h4><span class="n">4</span>Ton und Overlays <span class="pnote">— optional: Musik und Effekte unterlegen, Grafik oder Video einblenden</span></h4>
     <div class="row" style="margin-top:10px">
       <label>Originalton <input type="range" data-a="lmain" min="0" max="200" step="5" style="width:140px;accent-color:var(--acc2)"> <span class="v" data-a="lmainv"></span></label></div>
+    <div class="row" data-a="fxrow">
+      <span class="pnote">Originalton bearbeiten</span>
+      <label title="Hochpass bei 80 Hz: Trittschall, Brummen, Wind"><input type="checkbox" data-fx="highpass"> Rumpeln entfernen</label>
+      <label title="Gleichmäßiges Rauschen (Lüfter, Leitung) abziehen">Rauschen mindern
+        <select data-fx="denoise"><option value="0">aus</option><option value="1">leicht</option><option value="2">mittel</option><option value="3">stark</option></select></label>
+      <label title="Macht leise Stellen zwischen den Sätzen still"><input type="checkbox" data-fx="gate"> Pausen stumm</label>
+      <label title="Dämpft scharfe S- und Z-Laute"><input type="checkbox" data-fx="deesser"> Zischlaute dämpfen</label>
+      <label title="Etwas weniger Mulm bei 250 Hz, etwas mehr Präsenz bei 3 kHz"><input type="checkbox" data-fx="clarity"> Stimme klarer</label>
+      <label title="Gleicht laute und leise Stellen an"><input type="checkbox" data-fx="compressor"> Kompressor</label>
+      <label title="Bringt die ganze Mischung auf -14 LUFS, die Lautheit, mit der die Plattformen abspielen"><input type="checkbox" data-fx="normalize"> Lautheit normalisieren</label></div>
+    <div class="row">
+      <button type="button" class="sec" data-a="fxplay" title="10 s ab der Abspielposition, mit den gewählten Filtern">▶ Hörprobe mit Filtern</button>
+      <button type="button" class="sec" data-a="fxorig" title="Dieselben 10 s unbearbeitet">▶ Hörprobe Original</button>
+      <span class="pnote" data-a="fxnote">Filter wirken auf den Originalton, die Lautheits-Normalisierung auf die ganze Mischung.</span></div>
     <div class="row">
       <select data-a="lasset" aria-label="Datei aus der Mediathek"></select>
       <button type="button" class="sec" data-a="laddaudio" title="Legt die Datei ab der Abspielposition als Tonspur unter den Clip">+ Tonspur</button>
@@ -448,6 +467,11 @@ async function loadPanel(card, p) {
     <h4><span class="n">5</span>Rendern <span class="pnote">— erzeugt den fertigen Hochkant-Clip aus Schritt 1 bis 4</span></h4>
     <div class="row"><button type="button" data-a="render">Clip rendern</button>
       <button type="button" class="sec" data-a="reset">Zurücksetzen</button><span class="pnote" data-a="rnote"></span></div>
+    <div class="row" data-a="splitrow" style="display:none">
+      <span class="pnote">Länger als ein Short?</span>
+      <label>höchstens <select data-a="splitlen"><option value="60">60 s</option><option value="90">90 s</option><option value="180">3 min</option><option value="600">10 min</option></select> je Teil</label>
+      <button type="button" class="sec" data-a="split" title="Erzeugt Teil 1, Teil 2, … als eigene Clips mit demselben Text und denselben Tags">In Teile teilen</button>
+      <span class="pnote" data-a="splitnote"></span></div>
     <h4><span class="n">6</span>Text</h4>
     <textarea data-a="cap"></textarea>
     <div class="row"><span class="cnt" data-a="cnt"></span><span style="flex:1"></span>
@@ -555,11 +579,33 @@ async function loadPanel(card, p) {
   S.pv.addEventListener("play", () => { q('[data-a="play"]').textContent = "⏸ Stopp"; });
   S.pv.addEventListener("pause", () => { q('[data-a="play"]').textContent = "▶ Vorschau In→Out"; });
   q('[data-a="render"]').onclick = () => runTrim(S, "/trim",
-    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: segsNow(S)[0].crop, crops: segsNow(S).slice(1).map(s => ({at: s.at, ...s.crop})), cuts: acActive(S), layers: layClean(S)} : {start: S.inT, end: S.outT});
+    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: segsNow(S)[0].crop, crops: segsNow(S).slice(1).map(s => ({at: s.at, ...s.crop})), cuts: acActive(S), layers: layClean(S), format: S.fmt} : {start: S.inT, end: S.outT});
   initAutocut(S);
   initCrop(S);
   initSegs(S);
   initLayers(S);
+  fmtApply(S);
+  p.querySelectorAll("[data-fmt]").forEach(b => b.onclick = () => {
+    if (S.fmt === b.dataset.fmt) return;
+    S.fmt = b.dataset.fmt; fmtApply(S);
+    // every section is re-fitted to the new shape; in 16:9 the whole frame is the natural start
+    segSync(S);
+    for (const s of S.segs) { if (S.fmt === "landscape") { s.crop.layout = "crop"; s.crop.game = {x: 0, y: 0, w: 1, h: 1}; } Object.assign(s.crop, fitCrop(S, s.crop)); }
+    S.crop = S.segs[S.segI].crop;
+    for (const o of S.layers.overlays) ovPlace(S, o, o.pos || "mid");
+    layoutCrop(S); drawCrop(S); drawLayers(S); update(S);
+  });
+  q('[data-a="split"]').onclick = async () => {
+    const b = q('[data-a="split"]'), note = q('[data-a="splitnote"]');
+    S.busy = true; update(S); b.textContent = "teilt …"; note.textContent = "rendert mit Schnittmarken und teilt – dauert so lange wie ein Render";
+    try {
+      const r = await api("POST", S.url + "/split", {max_len: +q('[data-a="splitlen"]').value});
+      note.textContent = `${r.parts.length} Teile erzeugt: ` + r.parts.map((x, i) => `Teil ${i + 1} ${(x.end - x.start).toFixed(0)} s`).join(" · ") +
+        ". Sie stehen als eigene Clips in der Liste, Text und Tags sind übernommen.";
+      refresh();
+    } catch (e) { note.textContent = "Teilen fehlgeschlagen: " + e.message; }
+    b.textContent = "In Teile teilen"; S.busy = false; update(S);
+  };
   q('[data-a="reset"]').onclick = () => { if (confirm(S.w.raw ? "Gerenderten Clip verwerfen und zum Rohstück zurück?" : "Ursprünglichen Schnitt wiederherstellen?")) runTrim(S, "/reset"); };
   q('[data-a="tags"]').onclick = async () => {
     if (!confirm("Text durch neuen Vorschlag mit neuen KI-Tags ersetzen?")) return;
@@ -637,9 +683,18 @@ function setPreviewSrc(S) {
 // Boxes are fractions of the source frame. The facecam box is free: its shape sets
 // `top`, the share of the 1080x1920 output height its cell gets. The game box is
 // locked to the aspect of what is left below it ("nur Inhalt" = the whole 9:16).
-const OUT_W = 1080, OUT_H = 1920, TOP_MIN = 0.15, TOP_MAX = 0.75;
-function topFor(S, cam) { return Math.max(TOP_MIN, Math.min(TOP_MAX, (OUT_W / OUT_H) * cam.h / (cam.w * srcAspect(S)))); }
-function gameAspect(c) { return c.layout === "split" ? OUT_W / (OUT_H * (1 - c.top)) : OUT_W / OUT_H; }
+const TOP_MIN = 0.15, TOP_MAX = 0.75;
+// width / height of the finished picture: portrait 9:16 (shorts) or landscape 16:9 (long form)
+function outAR(S) { return S.fmt === "landscape" ? 16 / 9 : 9 / 16; }
+function topFor(S, cam) { return Math.max(TOP_MIN, Math.min(TOP_MAX, outAR(S) * cam.h / (cam.w * srcAspect(S)))); }
+function gameAspect(S, c) { return c.layout === "split" ? outAR(S) / (1 - c.top) : outAR(S); }
+function fmtApply(S) {                 // buttons, the small picture's shape, and a re-fit of the frames
+  S.p.querySelectorAll("[data-fmt]").forEach(b => b.classList.toggle("on", b.dataset.fmt === S.fmt));
+  const cv = S.q(".mini"), land = S.fmt === "landscape";
+  cv.width = land ? 768 : 432; cv.height = land ? 432 : 768;
+  cv.style.aspectRatio = land ? "16/9" : "9/16"; cv.style.width = land ? "min(30vw, 420px)" : "";
+  cv.title = land ? "So sieht das Querformat aus" : "So sieht das Hochformat aus";
+}
 function freeBox(b) {                   // any shape, kept inside the frame
   const w = Math.min(1, Math.max(0.04, b.w)), h = Math.min(1, Math.max(0.04, b.h));
   return {x: Math.min(1 - w, Math.max(0, b.x)), y: Math.min(1 - h, Math.max(0, b.y)), w, h};
@@ -648,7 +703,7 @@ function freeBox(b) {                   // any shape, kept inside the frame
 function fitCrop(S, r) {
   const c = {layout: r.layout, top: r.top || 0.5};
   if (c.layout === "split") { c.cam = freeBox(r.cam || S.cropDefault.cam); c.top = topFor(S, c.cam); }
-  c.game = fitBox(S, r.game, gameAspect(c));
+  c.game = fitBox(S, r.game, gameAspect(S, c));
   return c;
 }
 const cropKey = c => JSON.stringify(c, (k, v) => typeof v === "number" ? Math.round(v * 1000) / 1000 : v);
@@ -832,7 +887,7 @@ const KIND_DE = {audio: "Ton", image: "Bild", video: "Video"};
 const OV_POS = {full: "Vollbild", top: "oben", mid: "Mitte", bottom: "unten", tl: "oben links", tr: "oben rechts", bl: "unten links", br: "unten rechts"};
 function layInit(S) {
   const src = S.w.layers || {main_volume: 1, audio: [], overlays: []};
-  S.layers = JSON.parse(JSON.stringify({main_volume: src.main_volume ?? 1, audio: src.audio || [], overlays: src.overlays || []}));
+  S.layers = JSON.parse(JSON.stringify({main_volume: src.main_volume ?? 1, audio: src.audio || [], overlays: src.overlays || [], fx: src.fx || {}}));
   for (const el of Object.values(S.layEls || {})) { try { el.pause(); } catch (e) {} }
   S.layEls = {};
 }
@@ -840,7 +895,10 @@ function layInit(S) {
 function layClean(S) {
   const r = (v, n) => Math.round((+v || 0) * n) / n;
   const L = S.layers;
+  const fx = {};
+  for (const [k, v] of Object.entries(L.fx || {})) { if (k === "denoise" ? +v > 0 : !!v) fx[k] = k === "denoise" ? +v : true; }
   return {
+    fx,
     main_volume: r(L.main_volume, 100),
     audio: L.audio.map(a => ({asset: a.asset, at: r(a.at, 100), length: a.length ? r(a.length, 100) : null, volume: r(a.volume, 100),
                               fade_in: r(a.fade_in, 10), fade_out: r(a.fade_out, 10), loop: !!a.loop})),
@@ -849,15 +907,16 @@ function layClean(S) {
   };
 }
 function layKey(l) {
-  const e = l && (l.audio.length || l.overlays.length || Math.abs((l.main_volume ?? 1) - 1) > 0.004);
+  const e = l && (l.audio.length || l.overlays.length || Object.keys(l.fx || {}).length || Math.abs((l.main_volume ?? 1) - 1) > 0.004);
   return e ? JSON.stringify(l, (k, v) => typeof v === "number" ? Math.round(v * 100) / 100 : v) : "";
 }
 function layDirty(S) {
   if (S.w.mode !== "source" || !S.layers) return false;
-  const base = S.w.layers ? {main_volume: S.w.layers.main_volume ?? 1, audio: S.w.layers.audio || [], overlays: S.w.layers.overlays || []} : null;
+  const base = S.w.layers ? {main_volume: S.w.layers.main_volume ?? 1, audio: S.w.layers.audio || [], overlays: S.w.layers.overlays || [], fx: S.w.layers.fx || {}} : null;
   const now = layClean(S);
   // server and client name the same fields; compare field by field in the client's order
-  const pick = l => l && {main_volume: l.main_volume, audio: l.audio.map(a => ({asset: a.asset, at: a.at, length: a.length || null, volume: a.volume, fade_in: a.fade_in, fade_out: a.fade_out, loop: !!a.loop})),
+  const fxs = f => Object.keys(f || {}).sort().map(k => `${k}=${f[k] === true ? 1 : f[k]}`).join(",");
+  const pick = l => l && {fx: fxs(l.fx), main_volume: l.main_volume, audio: l.audio.map(a => ({asset: a.asset, at: a.at, length: a.length || null, volume: a.volume, fade_in: a.fade_in, fade_out: a.fade_out, loop: !!a.loop})),
     overlays: l.overlays.map(o => ({asset: o.asset, at: o.at, length: o.length || null, x: o.x, y: o.y, w: o.w, opacity: o.opacity, sound: !!o.sound, volume: o.volume}))};
   return layKey(pick(now)) !== layKey(pick(base));
 }
@@ -871,7 +930,7 @@ function layLen(S, row, isOv) {
 }
 function ovBox(S, o) {                      // overlay box in fractions of the output frame
   const a = layAsset(S, o.asset), ar = (a && a.width && a.height) ? a.width / a.height : 16 / 9;
-  return {x: o.x, y: o.y, w: o.w, h: o.w * (OUT_W / OUT_H) / ar};
+  return {x: o.x, y: o.y, w: o.w, h: o.w * outAR(S) / ar};
 }
 function ovPlace(S, o, pos) {
   const h = ovBox(S, o).h, cx = (1 - o.w) / 2;
@@ -891,6 +950,7 @@ function drawLanes(S) {
 }
 function drawLayers(S) {
   const q = S.q, L = S.layers, list = q('[data-a="llist"]');
+  if (S.fxDraw) S.fxDraw();
   q('[data-a="lmain"]').value = Math.round(L.main_volume * 100);
   q('[data-a="lmainv"]').textContent = Math.round(L.main_volume * 100) + " %";
   const num = (grp, i, f, v, step, title, max) => `<input type="number" data-g="${grp}" data-i="${i}" data-f="${f}" value="${v}" step="${step}" min="0"${max ? ` max="${max}"` : ""} title="${title}">`;
@@ -959,6 +1019,27 @@ function initLayers(S) {
     if (!confirm(`„${a.name}" aus der Mediathek löschen? Clips, die die Datei benutzen, lassen sich dann nicht mehr neu rendern.`)) return;
     try { await api("DELETE", "/api/assets/" + encodeURIComponent(a.name)); assetsLoad(true); fill(); note.textContent = `„${a.name}" gelöscht.`; }
     catch (e) { note.textContent = e.message; } };
+  // sound processing of the original track
+  const fxDraw = () => S.p.querySelectorAll("[data-fx]").forEach(el => { const v = (S.layers.fx || {})[el.dataset.fx];
+    if (el.type === "checkbox") el.checked = !!v; else el.value = String(v || 0); });
+  S.fxDraw = fxDraw; fxDraw();
+  S.p.querySelectorAll("[data-fx]").forEach(el => el.addEventListener("change", () => {
+    S.layers.fx = S.layers.fx || {};
+    S.layers.fx[el.dataset.fx] = el.type === "checkbox" ? el.checked : +el.value;
+    update(S); }));
+  const sample = async (withFx) => { const fn = q('[data-a="fxnote"]');
+    S.pv.pause(); if (S.fxAudio) { S.fxAudio.pause(); }
+    fn.textContent = "Hörprobe wird erzeugt …";
+    try {
+      const r = await fetch(`${BASE}${S.url}/fxsample`, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({at: now(), fx: withFx ? layClean(S).fx : null})});
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Fehler ${r.status}`); }
+      S.fxAudio = new Audio(URL.createObjectURL(await r.blob()));
+      S.fxAudio.play().catch(() => {});
+      fn.textContent = withFx ? "spielt: 10 s mit Filtern" : "spielt: 10 s Original";
+    } catch (e) { fn.textContent = "Hörprobe fehlgeschlagen: " + e.message; } };
+  q('[data-a="fxplay"]').onclick = () => sample(true);
+  q('[data-a="fxorig"]').onclick = () => sample(false);
   q('[data-a="lmain"]').addEventListener("input", ev => { S.layers.main_volume = ev.target.value / 100; q('[data-a="lmainv"]').textContent = ev.target.value + " %"; });
   q('[data-a="lmain"]').addEventListener("change", () => update(S));
   const list = q('[data-a="llist"]');
@@ -1183,7 +1264,7 @@ function update(S) {
   q('[data-a="kindnote"]').textContent = story ? "Story: ohne Text und ohne Threads, 24 Stunden sichtbar" : "";
   q('[data-a="cap"]').disabled = story;
   const unrendered = S.w.rendered === false;
-  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S) || layDirty(S);
+  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S) || layDirty(S) || (S.w.mode === "source" && S.fmt !== (S.w.format || "portrait"));
   drawAc(S); drawSegs(S); drawLanes(S);
   const later = S.p.querySelector('input[value="later"]').checked;
   const errs = plats.filter(p => !ck.ok[p]).map(p => ck.err[p]);
@@ -1199,6 +1280,10 @@ function update(S) {
   send.textContent = dirty && !S.locked ? "erst Schritt 5: rendern" : story ? "Als Story an Handy senden" : "An Handy senden";
   q('[data-a="err"]').textContent = (why && why !== "Plattform wählen" && why !== "Text fehlt") ? why : "";
   q('[data-a="render"]').disabled = S.locked || S.busy || !dirty;
+  // parts are cut from the finished clip, so the render has to be current
+  q('[data-a="splitrow"]').style.display = S.w.mode === "source" ? "" : "none";
+  q('[data-a="split"]').disabled = S.locked || S.busy || dirty;
+  q('[data-a="split"]').title = dirty ? "Erst rendern, dann teilen" : "Erzeugt Teil 1, Teil 2, … als eigene Clips mit demselben Text und denselben Tags";
   q('[data-a="reset"]').disabled = S.locked || S.busy;
   q('[data-a="rnote"]').textContent = S.locked ? "erst Post abbrechen" :
     (S.w.mode === "clip" ? "ohne Original-VOD: nur kürzen" :
@@ -1213,7 +1298,7 @@ async function runTrim(S, path, body) {
   try {
     const r = await api("POST", S.url + path, body || null);
     S.w = r.window; S.inT = S.w.start; S.outT = S.w.end;
-    segInit(S); layInit(S); S.v0 = S.w.min; S.v1 = S.w.max; S.q('[data-a="zinfo"]').textContent = ""; drawSegs(S);
+    S.fmt = S.w.format || "portrait"; fmtApply(S); segInit(S); layInit(S); S.v0 = S.w.min; S.v1 = S.w.max; S.q('[data-a="zinfo"]').textContent = ""; drawSegs(S);
     if (path === "/reset") { S.ac = []; S.acInfo = ""; drawAcList(S); }
     S.acSkip = false;
     setPreviewSrc(S);

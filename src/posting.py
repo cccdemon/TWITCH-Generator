@@ -124,7 +124,8 @@ def suggest_hashtags(title: str, category: str, transcript_excerpt: str, fixed: 
 def clip_kind(name: str, moments: dict[int, dict]) -> str:
     """"pipeline" if the clip maps to a moment (leading start second), else "edit"."""
     lead = name.split("_", 1)[0]
-    if "_edit_" in name or not lead.isdigit():
+    # parts of a split clip are finished files of their own: shorten only, like editor clips
+    if "_edit_" in name or not lead.isdigit() or re.search(r"_teil\d+\.mp4$", name):
         return "edit"
     return "pipeline" if int(lead) in moments else "edit"
 
@@ -134,7 +135,7 @@ _store_lock = threading.Lock()
 
 
 def _empty() -> dict:
-    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None, "crops": None, "layers": None}
+    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None, "crops": None, "layers": None, "format": None}
 
 
 def is_locked(entry: dict) -> bool:
@@ -310,11 +311,13 @@ def window(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict) -> dic
                 # picture regions that take over inside the clip: [{"at": VOD second, ...crop}]
                 "crops": entry.get("crops") or [],
                 # extra sound tracks and overlays (assets.validate_layers), times in VOD seconds
-                "layers": entry.get("layers")}
+                "layers": entry.get("layers"),
+                # output shape: portrait 9:16 (shorts) or landscape 16:9 (long form)
+                "format": entry.get("format") or "portrait"}
     length = clip_stage.probe_duration(vod_dir / "clips" / clip)
     return {"kind": kind, "mode": "clip", "source": has_source, "raw": False, "rendered": True,
             "start": 0.0, "end": length, "min": 0.0, "max": length, "orig_start": 0.0,
-            "orig_end": length, "crop": None, "cuts": [], "crops": [], "layers": None}
+            "orig_end": length, "crop": None, "cuts": [], "crops": [], "layers": None, "format": "portrait"}
 
 
 LAYOUTS = ("split", "crop")  # split: facecam top / game bottom; crop: game fills 9:16
@@ -347,6 +350,18 @@ def validate_crop(crop: dict) -> dict:
     return out
 
 
+FORMATS = ("portrait", "landscape")
+
+
+def frame_size(cfg: dict, fmt: str) -> tuple[int, int]:
+    """Output size for a format: the configured portrait size (1080x1920), or the same
+    numbers turned on their side for 16:9."""
+    c = (cfg or {}).get("clip") or {}
+    w, h = int(c.get("width", 1080)), int(c.get("height", 1920))
+    short, long = min(w, h), max(w, h)
+    return (long, short) if fmt == "landscape" else (short, long)
+
+
 MAX_CROP_CHANGES = 24
 
 
@@ -374,7 +389,8 @@ def validate_crops(changes, start: float, end: float) -> list[dict]:
 
 def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, cfg,
                    facecam, segments, crop: dict | None = None, cuts: list | None = None,
-                   changes: list | None = None, layers: dict | None = None) -> None:
+                   changes: list | None = None, layers: dict | None = None, fmt: str = "portrait",
+                   keyframes: list | None = None) -> None:
     from . import autocut
     from . import clip as clip_stage
 
@@ -393,7 +409,7 @@ def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, 
         raw_path(vod_dir, clip) if use_raw else _source(vod_dir), vod_dir / "clips" / clip,
         start=start, duration=end - start,
         seek=(start - raw["start"]) if use_raw else None,
-        width=c.get("width", 1080), height=c.get("height", 1920),
+        width=frame_size(cfg, fmt)[0], height=frame_size(cfg, fmt)[1],
         layout=layout, facecam=(crop.get("cam") if crop else facecam),
         game=(crop["game"] if crop else None),
         top=(crop.get("top", 0.5) if crop else 0.5),
@@ -402,12 +418,14 @@ def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, 
         keep=autocut.keep_ranges(start, end, cuts) if cuts else None,
         changes=changes or None,
         layers=layers or None,
+        keyframes=keyframes or None,
     )
 
 
 def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict[int, dict],
                cfg: dict, facecam: dict | None, segments, crop: dict | None = None,
-               cuts: list | None = None, crops: list | None = None, layers: dict | None = None) -> dict:
+               cuts: list | None = None, crops: list | None = None, layers: dict | None = None,
+               fmt: str | None = None) -> dict:
     from . import assets, autocut
     from . import clip as clip_stage
 
@@ -433,6 +451,11 @@ def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict
     crops = validate_crops(crops, start, end)
     if crops and w["mode"] != "source":
         raise ValueError("Bildwechsel gehen nur, solange Rohstück oder Original-Video da sind")
+    if fmt not in (None, *FORMATS):
+        raise ValueError("Format muss portrait oder landscape sein")
+    fmt = fmt or store.get(clip).get("format") or "portrait"
+    if fmt != "portrait" and w["mode"] != "source":
+        raise ValueError("Das Format lässt sich nur ändern, solange Rohstück oder Original-Video da sind")
     layers = assets.validate_layers(layers, start, end)
     if layers and w["mode"] != "source":
         raise ValueError("Tonspuren und Overlays gehen nur, solange Rohstück oder Original-Video da sind")
@@ -440,9 +463,9 @@ def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict
         crop = crop or store.get(clip).get("crop")
         if crops and not crop:
             raise ValueError("Bildwechsel brauchen einen Bildausschnitt für den Anfang des Clips")
-        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts, crops, layers)
+        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts, crops, layers, fmt)
         store.update(clip, trim={"mode": "source", "start": start, "end": end}, crop=crop, cuts=cuts or None,
-                     crops=crops or None, layers=layers)
+                     crops=crops or None, layers=layers, format=fmt)
     else:
         path = vod_dir / "clips" / clip
         backup = vod_dir / "clips" / ".orig" / clip
@@ -452,6 +475,85 @@ def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict
         clip_stage.trim_clip(path, path, start, end)
         store.update(clip, trim=None)
     return window(vod_dir, clip, moments, cfg)
+
+
+# ------------------------------------------------------------- split in parts
+PART_MIN_S = 5.0          # a last part shorter than this is not worth a post of its own
+
+
+def split_points(total: float, max_len: float, edges: list[float]) -> list[float]:
+    """Where a clip of `total` seconds is cut so that no part is longer than `max_len`.
+    Prefers the last sentence end (`edges`, seconds in the finished clip) in the final
+    40 % of each part; without one the part is simply full length."""
+    points, pos = [], 0.0
+    while total - pos > max_len + 1e-6:
+        limit = pos + max_len
+        near = [e for e in edges if pos + max_len * 0.6 <= e <= limit and total - e >= PART_MIN_S]
+        cut = max(near) if near else min(limit, total - PART_MIN_S)
+        if cut - pos < 1.0:
+            break
+        points.append(round(cut, 3))
+        pos = cut
+    return points
+
+
+def part_caption(caption: str, i: int, n: int) -> str:
+    """The clip's text with "(Teil i/n)" on its first line; everything else, tags
+    included, stays the same for every part."""
+    lines = (caption or "").split("\n")
+    mark = f"(Teil {i}/{n})"
+    lines[0] = f"{lines[0].rstrip()} {mark}".strip() if lines and lines[0].strip() else mark
+    return "\n".join(lines)
+
+
+def part_names(clip: str, n: int) -> list[str]:
+    return [f"{clip[:-4]}_teil{i:02d}.mp4" for i in range(1, n + 1)]
+
+
+def split_clip(vod_dir: Path, clip: str, max_len: float, caption: str, moments: dict[int, dict],
+               cfg: dict, facecam: dict | None, segments) -> list[dict]:
+    """Render the clip once more with keyframes at the split points and cut it there into
+    parts. Each part becomes a clip of its own with the same text and tags plus its
+    number. Returns [{"name", "start", "end", "caption"}] (seconds in the finished clip)."""
+    from . import assets, autocut
+    from . import clip as clip_stage
+
+    vod_dir = Path(vod_dir)
+    store = PostStore(vod_dir)
+    entry = store.get(clip)
+    if is_locked(entry):
+        raise LockedError("erst Post abbrechen")
+    w = window(vod_dir, clip, moments, cfg)
+    if w["mode"] != "source" or not w["rendered"]:
+        raise ValueError("Erst den Clip rendern, dann teilen (braucht Rohstück oder Original-Video)")
+    max_len = float(max_len)
+    if not 10.0 <= max_len <= 600.0:
+        raise ValueError("Teil-Länge muss zwischen 10 und 600 s liegen")
+    start, end = float(w["start"]), float(w["end"])
+    cuts = entry.get("cuts") or []
+    keep = [(a - start, b - start) for a, b in autocut.keep_ranges(start, end, cuts)] if cuts else [(0.0, end - start)]
+    total = sum(b - a for a, b in keep)
+    edges = sorted({round(assets.to_output_time(s.end - start, keep), 3) for s in segments or []
+                    if start < s.end < end})
+    points = split_points(total, max_len, edges)
+    if not points:
+        raise ValueError(f"Der Clip ist {total:.0f} s lang und passt in einen Teil von {max_len:.0f} s")
+    old = sorted((vod_dir / "clips").glob(f"{clip[:-4]}_teil*.mp4"))
+    if any(is_locked(store.get(p.name)) for p in old):
+        raise LockedError("ein Teil ist noch geplant – erst dessen Post abbrechen")
+    _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, entry.get("crop"), cuts,
+                   entry.get("crops"), entry.get("layers"), entry.get("format") or "portrait", keyframes=points)
+    for p in old:
+        p.unlink(missing_ok=True)
+    parts = clip_stage.split_parts(vod_dir / "clips" / clip, points, vod_dir / "clips" / clip[:-4])
+    bounds = [0.0] + points + [total]
+    out = []
+    for i, p in enumerate(parts, 1):
+        text = part_caption(caption, i, len(parts))
+        # same tags for every part: taken over, so the panel does not ask the model again
+        store.update(p.name, caption=text, ai_tags=entry.get("ai_tags") or [], posts=[], trim=None)
+        out.append({"name": p.name, "start": bounds[i - 1], "end": bounds[i], "caption": text})
+    return out
 
 
 def reset_trim(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict,
@@ -473,5 +575,5 @@ def reset_trim(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict,
         os.replace(backup, vod_dir / "clips" / clip)
     else:
         raise ValueError("nichts zurückzusetzen")
-    store.update(clip, trim=None, crop=None, cuts=None, crops=None, layers=None)
+    store.update(clip, trim=None, crop=None, cuts=None, crops=None, layers=None, format=None)
     return window(vod_dir, clip, moments, cfg)
