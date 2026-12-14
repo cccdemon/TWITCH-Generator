@@ -142,3 +142,10 @@ def test_instagram_story_dry_run_and_wrong_clip(clock):
     with pytest.raises(PhoneError, match="erstes Galerie-Video"):
         InstagramFlow(ph, "acct", False, lambda s: None).run("c.mp4", "c.mp4", "", {"story": True})
     assert "Your stories" not in ph.taps and ph.stopped
+
+
+def test_instagram_taps_the_profile_tab_again_when_the_first_tap_was_swallowed(clock):
+    # the home feed stays up for a while although the tab was tapped
+    ph = Phone(clock, [IG_HOME] * 5 + IG_STEPS[1:])
+    msg = InstagramFlow(ph, "acct", True, lambda s: None).run("c.mp4", "c.mp4", "", {"story": True})
+    assert msg.startswith("Probelauf ok") and ph.taps.count("Profile") >= 2

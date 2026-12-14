@@ -455,7 +455,22 @@ class InstagramFlow(Flow):
         try:
             tab = self.wait(self.first(rid="profile_tab"), "Startseite", timeout=45, back_after=4)
             p.tap(tab)
-            title = self.wait(self.first(rid="action_bar_title"), "Profil", timeout=20)
+            # A tap while the feed is still loading can be swallowed (seen 2026-12-14: the home
+            # feed stayed up and the run timed out here). Tap the tab again every third look.
+            looks = {"n": 0}
+
+            def on_profile(n):
+                title = f(n, rid="action_bar_title")
+                if title:
+                    return title[0]
+                looks["n"] += 1
+                again = f(n, rid="profile_tab")
+                if again and looks["n"] % 3 == 0:
+                    self.log("  Profil noch nicht offen: tippe den Tab erneut")
+                    p.tap(again[0])
+                return None
+
+            title = self.wait(on_profile, "Profil", timeout=30)
             if title.text.strip() != self.account:
                 raise PhoneError(f"Instagram: falscher Account angemeldet ({title.text}), erwartet {self.account}")
             self.log(f"  Account {self.account} ok")
