@@ -6,6 +6,8 @@
 <title>{{ label or ("VOD " ~ vod) }} — RDOC {{ app_name }}</title>
 {{ brand.head(base) }}
 <style>
+  /* the editing panel wants room: the page uses nearly the whole window */
+  main { max-width:min(1900px, 96vw); }
   .manage { margin-top:32px; border-top:1px solid var(--line); padding-top:10px; }
   .manage form { margin:0; display:flex; gap:6px; }
   .manage select { width:auto; padding:8px 10px; }
@@ -43,7 +45,7 @@
   .pstate.done { color:var(--ok); border-color:var(--ok); }
   .pstate.failed, .pstate.partial { color:var(--err); border-color:var(--err); }
   .pstate.queued, .pstate.running { color:var(--warn); border-color:var(--warn); }
-  .clip.open { grid-column:1/-1; display:grid; grid-template-columns:280px 1fr; grid-template-rows:auto 1fr; align-items:start; }
+  .clip.open { grid-column:1/-1; display:grid; grid-template-columns:minmax(240px, 300px) minmax(0, 1fr); grid-template-rows:auto 1fr; align-items:start; }
   .clip.open > video { grid-column:1; grid-row:1; }
   .clip.open > .body { grid-column:1; grid-row:2; }
   .clip.open > .post { grid-column:2; grid-row:1 / span 2; }
@@ -55,7 +57,7 @@
   .post h4:first-child { margin-top:0; padding-top:0; border-top:0; }
   .post h4 .n { display:inline-block; min-width:1.6em; padding:1px 6px; margin-right:8px; border:1px solid var(--acc2); text-align:center; }
   .post h4 .pnote { text-transform:none; letter-spacing:0; font-family:var(--rdoc-font-text); margin-left:6px; }
-  .post .pv { width:100%; max-height:360px; display:block; }
+  .post .pv { width:100%; max-height:62vh; display:block; }
   .pvrow { display:flex; gap:12px; align-items:flex-start; }
   .pvwrap { position:relative; flex:1; min-width:0; }
   .cov { position:absolute; inset:0; pointer-events:none; }
@@ -67,10 +69,29 @@
   .cbox.cam .tag, .cbox.cam .rz { background:var(--acc2); }
   .cbox.game .tag, .cbox.game .rz { background:var(--rdoc-offwhite); }
   .cbox .rz { position:absolute; right:-8px; bottom:-8px; width:16px; height:16px; cursor:nwse-resize; touch-action:none; }
-  .mini { width:108px; height:192px; background:var(--rdoc-space); border:1px solid var(--line); flex:none; }
+  .mini { width:min(18vw, 252px); aspect-ratio:9/16; height:auto; background:var(--rdoc-space); border:1px solid var(--line); flex:none; }
   .seg button.on { border-color:var(--acc2); color:var(--acc2); }
   /* timeline: Graphite track, the cut is Patina (structure), handles Off White */
-  .tl { position:relative; height:48px; background:var(--rdoc-graphite); touch-action:none; user-select:none; cursor:pointer; }
+  /* zoomed in, everything outside the view is clipped left and right; the handles still stand out above and below */
+  .tl { position:relative; height:48px; background:var(--rdoc-graphite); touch-action:none; user-select:none; cursor:pointer; overflow-x:clip; overflow-y:visible; }
+  /* layers: one lane per extra track under the same time scale as the timeline */
+  .lanes { position:relative; overflow-x:clip; display:flex; flex-direction:column; gap:3px; }
+  .lane { position:relative; height:12px; background:var(--rdoc-graphite); }
+  .lane i { position:absolute; top:0; bottom:0; min-width:3px; border:1px solid var(--acc2); }
+  .lane.ov i { border-color:var(--rdoc-offwhite); }
+  .llist { display:flex; flex-direction:column; }
+  .litem { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid var(--line); font-size:var(--rdoc-bodySmall-size); }
+  .litem .k { font-family:var(--rdoc-font-mono); font-size:var(--rdoc-caption-size); letter-spacing:var(--rdoc-label-tracking); text-transform:uppercase; color:var(--acc2); width:52px; }
+  .litem .nm { font-weight:600; min-width:120px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .litem label { display:flex; gap:5px; align-items:center; margin:0; color:var(--mut); font-size:var(--rdoc-caption-size); }
+  .litem input[type=number] { width:70px; padding:3px 6px; }
+  .litem input[type=range] { width:110px; accent-color:var(--acc2); }
+  .litem select { width:auto; padding:3px 6px; }
+  .litem button { padding:3px 8px; font-size:var(--rdoc-caption-size); }
+  .litem .v { min-width:3.2em; color:var(--fg); font-variant-numeric:tabular-nums; }
+  .post select[data-a="lasset"] { width:auto; min-width:220px; max-width:100%; padding:6px 8px; }
+  .zoom { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .zoom button { padding:3px 10px; font-size:var(--rdoc-caption-size); }
   .tl .orig { position:absolute; top:0; bottom:0; border:1px dashed var(--rdoc-steel); pointer-events:none; }
   .tl .sel { position:absolute; top:0; bottom:0; background:rgba(79,181,181,.30); border-top:2px solid var(--acc2); border-bottom:2px solid var(--acc2); pointer-events:none; }
   .tl .h { position:absolute; top:-4px; bottom:-4px; width:14px; margin-left:-7px; background:var(--rdoc-offwhite); cursor:ew-resize; touch-action:none; }
@@ -284,9 +305,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 function lsGet(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function clock(ts) { return new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit"}); }
-function tfmt(s, long) {
+function tfmt(s, long, fine) {
   s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
-  const ss = sec.toFixed(1).replace(".", ",").padStart(4, "0");
+  const ss = sec.toFixed(fine ? 2 : 1).replace(".", ",").padStart(fine ? 5 : 4, "0");
   return (long || h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + ":" + ss;
 }
 async function api(method, url, body) {
@@ -355,6 +376,8 @@ async function loadPanel(card, p) {
              cuts: [], audio: [], chat: [], posts: d.posts, locked: d.locked, proxy: false, busy: false,
              cropDefault: d.crop_default};
   segInit(S);
+  S.v0 = S.w.min; S.v1 = S.w.max;
+  layInit(S);
   // autocut: the ranges the rendered clip was made with come back as plain pairs
   S.ac = (d.window.cuts || []).map(c => ({start: c[0], end: c[1], kind: "applied", text: "im gerenderten Clip", on: true}));
   S.acSkip = false;
@@ -363,7 +386,7 @@ async function loadPanel(card, p) {
     <div class="pvrow">
       <div class="pvwrap"><video class="pv" playsinline preload="metadata"></video>
         <div class="cov" style="display:none"><div class="cbox game"><span class="tag">Inhalt</span><div class="rz"></div></div><div class="cbox cam"><span class="tag">Facecam</span><div class="rz"></div></div></div></div>
-      <canvas class="mini" width="216" height="384" style="display:none" title="So sieht das Hochformat aus"></canvas>
+      <canvas class="mini" width="432" height="768" style="display:none" title="So sieht das Hochformat aus"></canvas>
     </div>
     <div class="row"><button type="button" class="sec" data-a="play">▶ Vorschau In→Out</button>
       <label title="Griffe rasten im Umkreis von 0,4 s an Satzgrenzen ein (Alt beim Ziehen: aus)"><input type="checkbox" data-a="snap"> an Sätzen einrasten</label>
@@ -371,6 +394,16 @@ async function loadPanel(card, p) {
     <div class="tl"><div class="orig"></div><div class="sel"></div><div class="h" data-h="in" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="h" data-h="out" tabindex="0" title="ziehen · ←/→ 0,1 s · Shift 1 s"></div><div class="acm"></div><div class="sgm"></div><div class="ph"></div></div>
     <canvas class="sig" height="26"></canvas>
     <div class="tinfo"><span data-a="tmin"></span><span data-a="tcur"></span><span data-a="tmax"></span></div>
+    <div class="zoom">
+      <span class="pnote">Zoom</span>
+      <button type="button" class="sec" data-z="out" title="Herauszoomen">−</button>
+      <button type="button" class="sec" data-z="in" title="Hineinzoomen (auch: Mausrad auf der Zeitleiste)">+</button>
+      <button type="button" class="sec" data-z="sel" title="Den Bereich In bis Out füllend zeigen">In–Out</button>
+      <button type="button" class="sec" data-z="inh" title="Nah an den In-Griff">In</button>
+      <button type="button" class="sec" data-z="outh" title="Nah an den Out-Griff">Out</button>
+      <button type="button" class="sec" data-z="all" title="Ganze Zeitleiste">Alles</button>
+      <span class="pnote" data-a="zinfo"></span>
+      <span class="pnote">Mausrad = Zoom · Shift + Mausrad = schieben · Griff: ←/→ feiner, je näher der Zoom</span></div>
     <div data-a="cropsec" style="display:none">
     <h4><span class="n">2</span>Bild <span class="pnote">— was vom Bild ins Hochformat kommt; Rahmen oben in der Vorschau ziehen, Ecke = Größe</span></h4>
     <div class="row seg" data-a="croprow" style="margin-top:10px">
@@ -397,14 +430,29 @@ async function loadPanel(card, p) {
       <button type="button" class="sec" data-a="acnone">alle aus</button>
       <span class="pnote" data-a="acnote"></span></div>
     <div class="aclist" data-a="aclist"></div>
-    <h4><span class="n">4</span>Rendern <span class="pnote">— erzeugt den fertigen Hochkant-Clip aus Schritt 1 bis 3</span></h4>
+    <div data-a="laysec" style="display:none">
+    <h4><span class="n">4</span>Ton und Overlays <span class="pnote">— optional: Musik und Effekte unterlegen, Grafik oder Video einblenden</span></h4>
+    <div class="row" style="margin-top:10px">
+      <label>Originalton <input type="range" data-a="lmain" min="0" max="200" step="5" style="width:140px;accent-color:var(--acc2)"> <span class="v" data-a="lmainv"></span></label></div>
+    <div class="row">
+      <select data-a="lasset" aria-label="Datei aus der Mediathek"></select>
+      <button type="button" class="sec" data-a="laddaudio" title="Legt die Datei ab der Abspielposition als Tonspur unter den Clip">+ Tonspur</button>
+      <button type="button" class="sec" data-a="laddov" title="Blendet Bild oder Video ab der Abspielposition ein">+ Overlay</button>
+      <button type="button" class="sec" data-a="lupload">Datei hochladen</button>
+      <button type="button" class="sec" data-a="ldelasset" title="Gewählte Datei aus der Mediathek löschen">Aus Mediathek löschen</button>
+      <input type="file" data-a="lfile" accept="audio/*,image/*,video/*,.mkv,.flac,.opus" style="display:none"></div>
+    <span class="pnote" data-a="lnote">Abspielposition wählen, Datei wählen, dann „+ Tonspur" oder „+ Overlay". Zeiten beziehen sich auf den Clip vor dem Autocut.</span>
+    <div class="lanes" data-a="lanes"></div>
+    <div class="llist" data-a="llist"></div>
+    </div>
+    <h4><span class="n">5</span>Rendern <span class="pnote">— erzeugt den fertigen Hochkant-Clip aus Schritt 1 bis 4</span></h4>
     <div class="row"><button type="button" data-a="render">Clip rendern</button>
       <button type="button" class="sec" data-a="reset">Zurücksetzen</button><span class="pnote" data-a="rnote"></span></div>
-    <h4><span class="n">5</span>Text</h4>
+    <h4><span class="n">6</span>Text</h4>
     <textarea data-a="cap"></textarea>
     <div class="row"><span class="cnt" data-a="cnt"></span><span style="flex:1"></span>
       <button type="button" class="sec" data-a="tags">KI-Tags neu</button></div>
-    <h4><span class="n">6</span>Senden <span class="pnote">— wohin und wann</span></h4>
+    <h4><span class="n">7</span>Senden <span class="pnote">— wohin und wann</span></h4>
     <div class="row">
       <span class="pnote">Als</span>
       <label><input type="radio" name="kind-${esc(name)}" value="post" checked> Post</label>
@@ -445,25 +493,48 @@ async function loadPanel(card, p) {
       if (c) S.pv.currentTime = Math.max(0, c[1] - pvOffset(S));
     }
     drawTl(S, t);
+    laySync(S, t);
   });
+  S.pv.addEventListener("pause", () => laySync(S, S.cur));
+  S.pv.addEventListener("seeked", () => laySync(S, S.pv.currentTime + pvOffset(S)));
 
   // signals
   api("GET", url + "/signals").then(sg => { S.audio = sg.audio; S.chat = sg.chat; S.cuts = sg.cuts; drawSig(S); }).catch(() => {});
 
   // timeline drag
   const tl = q(".tl");
-  const tAt = ev => { const r = tl.getBoundingClientRect(); return S.w.min + Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * (S.w.max - S.w.min); };
+  const tAt = ev => { const r = tl.getBoundingClientRect(); return S.v0 + Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * (S.v1 - S.v0); };
+  // dragging a handle against the edge of a zoomed view moves the view along
+  const edgePan = ev => { const r = tl.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
+    if (f < 0.02) zoomPan(S, -0.03); else if (f > 0.98) zoomPan(S, 0.03); };
+  tl.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    if (ev.shiftKey) zoomPan(S, (ev.deltaY || ev.deltaX) > 0 ? 0.15 : -0.15);
+    else zoomBy(S, ev.deltaY > 0 ? 1.35 : 1 / 1.35, tAt(ev));
+  }, {passive: false});
+  p.querySelectorAll("[data-z]").forEach(b => b.onclick = () => {
+    const z = b.dataset.z, mid = (S.v0 + S.v1) / 2;
+    if (z === "in") zoomBy(S, 1 / 1.6, S.cur === undefined ? mid : S.cur);
+    else if (z === "out") zoomBy(S, 1.6, mid);
+    else if (z === "all") zoomTo(S, S.w.min, S.w.max);
+    else if (z === "sel") { const pad = (S.outT - S.inT) * 0.06 + 0.2; zoomTo(S, S.inT - pad, S.outT + pad); }
+    else if (z === "inh") zoomTo(S, S.inT - 2, S.inT + 2);
+    else if (z === "outh") zoomTo(S, S.outT - 2, S.outT + 2);
+  });
   tl.querySelectorAll(".h").forEach(h => {
     h.addEventListener("pointerdown", ev => { ev.preventDefault(); ev.stopPropagation(); h.setPointerCapture(ev.pointerId); h.dataset.drag = "1"; });
     h.addEventListener("pointermove", ev => {
       if (!h.dataset.drag) return;
+      edgePan(ev);
       moveHandle(S, h.dataset.h, ev.altKey ? tAt(ev) : snap(S, tAt(ev)));
     });
     // fine cut: ←/→ 0.1 s, Shift 1 s (handle gets focus on click)
     h.addEventListener("keydown", ev => {
       if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
       ev.preventDefault();
-      const step = (ev.shiftKey ? 1 : 0.1) * (ev.key === "ArrowLeft" ? -1 : 1);
+      // the closer the zoom, the finer the step: 0.1 s, zoomed in 0.02 s (about half a frame)
+      const fine = zoomFine(S);
+      const step = (ev.shiftKey ? (fine ? 0.1 : 1) : (fine ? 0.02 : 0.1)) * (ev.key === "ArrowLeft" ? -1 : 1);
       moveHandle(S, h.dataset.h, (h.dataset.h === "in" ? S.inT : S.outT) + step);
     });
     h.addEventListener("pointerdown", () => h.focus());
@@ -484,10 +555,11 @@ async function loadPanel(card, p) {
   S.pv.addEventListener("play", () => { q('[data-a="play"]').textContent = "⏸ Stopp"; });
   S.pv.addEventListener("pause", () => { q('[data-a="play"]').textContent = "▶ Vorschau In→Out"; });
   q('[data-a="render"]').onclick = () => runTrim(S, "/trim",
-    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: segsNow(S)[0].crop, crops: segsNow(S).slice(1).map(s => ({at: s.at, ...s.crop})), cuts: acActive(S)} : {start: S.inT, end: S.outT});
+    S.w.mode === "source" ? {start: S.inT, end: S.outT, crop: segsNow(S)[0].crop, crops: segsNow(S).slice(1).map(s => ({at: s.at, ...s.crop})), cuts: acActive(S), layers: layClean(S)} : {start: S.inT, end: S.outT});
   initAutocut(S);
   initCrop(S);
   initSegs(S);
+  initLayers(S);
   q('[data-a="reset"]').onclick = () => { if (confirm(S.w.raw ? "Gerenderten Clip verwerfen und zum Rohstück zurück?" : "Ursprünglichen Schnitt wiederherstellen?")) runTrim(S, "/reset"); };
   q('[data-a="tags"]').onclick = async () => {
     if (!confirm("Text durch neuen Vorschlag mit neuen KI-Tags ersetzen?")) return;
@@ -705,6 +777,7 @@ function drawMini(S) {
     try { g.drawImage(S.pv, sx, sy, sw, sh, 0, dy, cv.width, dh); } catch (e) {} };
   if (c.layout === "split") { const ht = Math.round(cv.height * (c.top || 0.5)); blit(c.cam, 0, ht); blit(c.game, ht, cv.height - ht); }
   else blit(c.game, 0, cv.height);
+  layDraw(S, g, cv);
 }
 function initCrop(S) {
   const cov = S.q(".cov");
@@ -747,8 +820,229 @@ function seek(S, t) {
   segFollow(S, t);
   drawTl(S, t);
 }
+// ---------------------------------------------------------------- layers
+// S.layers = {main_volume, audio: [...], overlays: [...]}, times in VOD seconds.
+// The library is shared by all clips and fetched once per page.
+let ASSETS = null;
+function assetsLoad(force) {
+  if (!ASSETS || force) ASSETS = api("GET", "/api/assets").then(d => d.assets).catch(() => []);
+  return ASSETS;
+}
+const KIND_DE = {audio: "Ton", image: "Bild", video: "Video"};
+const OV_POS = {full: "Vollbild", top: "oben", mid: "Mitte", bottom: "unten", tl: "oben links", tr: "oben rechts", bl: "unten links", br: "unten rechts"};
+function layInit(S) {
+  const src = S.w.layers || {main_volume: 1, audio: [], overlays: []};
+  S.layers = JSON.parse(JSON.stringify({main_volume: src.main_volume ?? 1, audio: src.audio || [], overlays: src.overlays || []}));
+  for (const el of Object.values(S.layEls || {})) { try { el.pause(); } catch (e) {} }
+  S.layEls = {};
+}
+// what is sent and compared: rounded, without client-only fields
+function layClean(S) {
+  const r = (v, n) => Math.round((+v || 0) * n) / n;
+  const L = S.layers;
+  return {
+    main_volume: r(L.main_volume, 100),
+    audio: L.audio.map(a => ({asset: a.asset, at: r(a.at, 100), length: a.length ? r(a.length, 100) : null, volume: r(a.volume, 100),
+                              fade_in: r(a.fade_in, 10), fade_out: r(a.fade_out, 10), loop: !!a.loop})),
+    overlays: L.overlays.map(o => ({asset: o.asset, at: r(o.at, 100), length: o.length ? r(o.length, 100) : null, x: r(o.x, 1000), y: r(o.y, 1000),
+                                    w: r(o.w, 1000), opacity: r(o.opacity, 100), sound: !!o.sound, volume: r(o.volume, 100)})),
+  };
+}
+function layKey(l) {
+  const e = l && (l.audio.length || l.overlays.length || Math.abs((l.main_volume ?? 1) - 1) > 0.004);
+  return e ? JSON.stringify(l, (k, v) => typeof v === "number" ? Math.round(v * 100) / 100 : v) : "";
+}
+function layDirty(S) {
+  if (S.w.mode !== "source" || !S.layers) return false;
+  const base = S.w.layers ? {main_volume: S.w.layers.main_volume ?? 1, audio: S.w.layers.audio || [], overlays: S.w.layers.overlays || []} : null;
+  const now = layClean(S);
+  // server and client name the same fields; compare field by field in the client's order
+  const pick = l => l && {main_volume: l.main_volume, audio: l.audio.map(a => ({asset: a.asset, at: a.at, length: a.length || null, volume: a.volume, fade_in: a.fade_in, fade_out: a.fade_out, loop: !!a.loop})),
+    overlays: l.overlays.map(o => ({asset: o.asset, at: o.at, length: o.length || null, x: o.x, y: o.y, w: o.w, opacity: o.opacity, sound: !!o.sound, volume: o.volume}))};
+  return layKey(pick(now)) !== layKey(pick(base));
+}
+function layAsset(S, name) { return (S.assets || []).find(a => a.name === name) || null; }
+// length a layer really has on the clip: its own setting, the file's length, or to the end
+function layLen(S, row, isOv) {
+  const a = layAsset(S, row.asset), room = Math.max(0, S.outT - row.at);
+  if (row.length) return Math.min(room, row.length);
+  if (row.loop || (isOv && a && a.kind === "image")) return room;
+  return Math.min(room, (a && a.duration) || room);
+}
+function ovBox(S, o) {                      // overlay box in fractions of the output frame
+  const a = layAsset(S, o.asset), ar = (a && a.width && a.height) ? a.width / a.height : 16 / 9;
+  return {x: o.x, y: o.y, w: o.w, h: o.w * (OUT_W / OUT_H) / ar};
+}
+function ovPlace(S, o, pos) {
+  const h = ovBox(S, o).h, cx = (1 - o.w) / 2;
+  const map = {full: [0, 0], top: [cx, 0.04], mid: [cx, (1 - h) / 2], bottom: [cx, 0.96 - h], tl: [0.04, 0.04], tr: [0.96 - o.w, 0.04],
+               bl: [0.04, 0.96 - h], br: [0.96 - o.w, 0.96 - h]};
+  if (pos === "full") o.w = 1;
+  const [x, y] = map[pos] || [o.x, o.y];
+  o.x = Math.max(0, Math.min(1 - o.w, pos === "full" ? 0 : x)); o.y = Math.max(0, Math.min(0.98, pos === "full" ? Math.max(0, (1 - ovBox(S, o).h) / 2) : y));
+  o.pos = pos;
+}
+function drawLanes(S) {
+  const box = S.q('[data-a="lanes"]');
+  if (!box || !S.layers) return;
+  const lane = (row, isOv) => { const len = layLen(S, row, isOv);
+    return `<div class="lane${isOv ? " ov" : ""}" title="${esc(row.asset)}"><i style="left:${pct(S, row.at)};width:calc(${pct(S, row.at + len)} - ${pct(S, row.at)})"></i></div>`; };
+  box.innerHTML = S.layers.audio.map(a => lane(a, false)).join("") + S.layers.overlays.map(o => lane(o, true)).join("");
+}
+function drawLayers(S) {
+  const q = S.q, L = S.layers, list = q('[data-a="llist"]');
+  q('[data-a="lmain"]').value = Math.round(L.main_volume * 100);
+  q('[data-a="lmainv"]').textContent = Math.round(L.main_volume * 100) + " %";
+  const num = (grp, i, f, v, step, title, max) => `<input type="number" data-g="${grp}" data-i="${i}" data-f="${f}" value="${v}" step="${step}" min="0"${max ? ` max="${max}"` : ""} title="${title}">`;
+  const rel = at => Math.max(0, Math.round((at - S.inT) * 100) / 100);
+  const missing = n => layAsset(S, n) ? "" : ` <span class="perr">fehlt in der Mediathek</span>`;
+  list.innerHTML = L.audio.map((a, i) => `<div class="litem"><span class="k">Ton</span><span class="nm" title="${esc(a.asset)}">${esc(a.asset)}</span>${missing(a.asset)}` +
+      `<label>ab s ${num("audio", i, "rel", rel(a.at), 0.1, "Sekunde im Clip, gezählt ab In")}</label>` +
+      `<button type="button" class="sec" data-set="audio:${i}" title="Start auf die Abspielposition setzen">hierher</button>` +
+      `<label>Länge s ${num("audio", i, "length", a.length || "", 0.1, "leer = ganze Datei")}</label>` +
+      `<label>Lautstärke <input type="range" data-g="audio" data-i="${i}" data-f="volume" min="0" max="200" step="5" value="${Math.round(a.volume * 100)}"><span class="v">${Math.round(a.volume * 100)} %</span></label>` +
+      `<label>ein s ${num("audio", i, "fade_in", a.fade_in || 0, 0.1, "Einblenden", 10)}</label><label>aus s ${num("audio", i, "fade_out", a.fade_out || 0, 0.1, "Ausblenden", 10)}</label>` +
+      `<label><input type="checkbox" data-g="audio" data-i="${i}" data-f="loop" ${a.loop ? "checked" : ""}> Schleife</label>` +
+      `<button type="button" class="sec" data-del="audio:${i}">Entfernen</button></div>`).join("") +
+    L.overlays.map((o, i) => { const a = layAsset(S, o.asset), vid = a && a.kind === "video";
+      return `<div class="litem"><span class="k">${vid ? "Video" : "Bild"}</span><span class="nm" title="${esc(o.asset)}">${esc(o.asset)}</span>${missing(o.asset)}` +
+      `<label>ab s ${num("overlays", i, "rel", rel(o.at), 0.1, "Sekunde im Clip, gezählt ab In")}</label>` +
+      `<button type="button" class="sec" data-set="overlays:${i}" title="Start auf die Abspielposition setzen">hierher</button>` +
+      `<label>Dauer s ${num("overlays", i, "length", o.length || "", 0.1, vid ? "leer = ganzes Video" : "leer = bis zum Ende des Clips")}</label>` +
+      `<label>Lage <select data-g="overlays" data-i="${i}" data-f="pos">` + Object.entries(OV_POS).map(([k, v]) => `<option value="${k}"${o.pos === k ? " selected" : ""}>${v}</option>`).join("") +
+      `${o.pos ? "" : `<option value="" selected>frei</option>`}</select></label>` +
+      `<label>Breite % ${num("overlays", i, "wpct", Math.round(o.w * 100), 1, "Breite in Prozent der Bildbreite", 100)}</label>` +
+      `<label>Deckkraft % ${num("overlays", i, "opct", Math.round(o.opacity * 100), 5, "100 = deckend", 100)}</label>` +
+      (vid && a.has_audio ? `<label><input type="checkbox" data-g="overlays" data-i="${i}" data-f="sound" ${o.sound ? "checked" : ""}> mit Ton</label>` : "") +
+      `<button type="button" class="sec" data-del="overlays:${i}">Entfernen</button></div>`; }).join("");
+  drawLanes(S);
+}
+function initLayers(S) {
+  const q = S.q, src = S.w.mode === "source", note = q('[data-a="lnote"]'), sel = q('[data-a="lasset"]');
+  q('[data-a="laysec"]').style.display = src ? "" : "none";
+  if (!src) return;
+  const fill = (keep) => assetsLoad().then(list => {
+    S.assets = list;
+    sel.innerHTML = list.length ? list.map(a => `<option value="${esc(a.name)}">${KIND_DE[a.kind]} · ${esc(a.name)}${a.duration ? ` · ${a.duration.toFixed(1)} s` : ""}</option>`).join("")
+                                : `<option value="">Mediathek ist leer – Datei hochladen</option>`;
+    if (keep) sel.value = keep;
+    // presets are a view of x/y; restore none, the stored numbers rule
+    drawLayers(S); update(S);
+  });
+  fill();
+  const now = () => { const t = S.cur === undefined ? S.inT : S.cur; return Math.max(S.inT, Math.min(S.outT - 0.2, Math.round(t * 100) / 100)); };
+  const chosen = kinds => { const a = layAsset(S, sel.value);
+    if (!a) { note.textContent = "Erst eine Datei wählen oder hochladen."; return null; }
+    if (!kinds.includes(a.kind)) { note.textContent = `„${a.name}" ist ${KIND_DE[a.kind]} und passt hier nicht.`; return null; }
+    return a; };
+  q('[data-a="laddaudio"]').onclick = () => { const a = chosen(["audio", "video"]); if (!a) return;
+    if (!a.has_audio) { note.textContent = `„${a.name}" enthält keinen Ton.`; return; }
+    if (S.layers.audio.length >= 8) { note.textContent = "Höchstens 8 Tonspuren je Clip."; return; }
+    S.layers.audio.push({asset: a.name, at: now(), length: null, volume: 1, fade_in: 0, fade_out: 0, loop: false});
+    note.textContent = `Tonspur „${a.name}" ab ${tfmt(now(), true)} angelegt.`; drawLayers(S); update(S); };
+  q('[data-a="laddov"]').onclick = () => { const a = chosen(["image", "video"]); if (!a) return;
+    if (S.layers.overlays.length >= 8) { note.textContent = "Höchstens 8 Overlays je Clip."; return; }
+    const o = {asset: a.name, at: now(), length: a.kind === "image" ? 3 : null, x: 0, y: 0, w: 0.9, opacity: 1, sound: false, volume: 1};
+    ovPlace(S, o, "mid"); S.layers.overlays.push(o);
+    note.textContent = `Overlay „${a.name}" ab ${tfmt(now(), true)} angelegt. Lage und Breite unten einstellen; das Hochformat-Bild rechts zeigt es.`; drawLayers(S); update(S); };
+  q('[data-a="lupload"]').onclick = () => q('[data-a="lfile"]').click();
+  q('[data-a="lfile"]').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    note.textContent = `lädt „${f.name}" hoch …`;
+    try {
+      const r = await fetch(`${BASE}/api/assets?name=${encodeURIComponent(f.name)}`, {method: "PUT", body: f});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `Fehler ${r.status}`);
+      note.textContent = `„${d.asset.name}" ist in der Mediathek.`;
+      assetsLoad(true); fill(d.asset.name);
+    } catch (e) { note.textContent = "Hochladen fehlgeschlagen: " + e.message; } };
+  q('[data-a="ldelasset"]').onclick = async () => { const a = layAsset(S, sel.value); if (!a) return;
+    if (!confirm(`„${a.name}" aus der Mediathek löschen? Clips, die die Datei benutzen, lassen sich dann nicht mehr neu rendern.`)) return;
+    try { await api("DELETE", "/api/assets/" + encodeURIComponent(a.name)); assetsLoad(true); fill(); note.textContent = `„${a.name}" gelöscht.`; }
+    catch (e) { note.textContent = e.message; } };
+  q('[data-a="lmain"]').addEventListener("input", ev => { S.layers.main_volume = ev.target.value / 100; q('[data-a="lmainv"]').textContent = ev.target.value + " %"; });
+  q('[data-a="lmain"]').addEventListener("change", () => update(S));
+  const list = q('[data-a="llist"]');
+  list.addEventListener("input", ev => { const d = ev.target.dataset;      // sliders: show the value while dragging
+    if (ev.target.type !== "range" || !d.g) return;
+    S.layers[d.g][+d.i][d.f] = ev.target.value / 100; ev.target.nextElementSibling.textContent = ev.target.value + " %"; });
+  list.addEventListener("change", ev => { const d = ev.target.dataset; if (!d.g) return;
+    const row = S.layers[d.g][+d.i], v = ev.target.value;
+    if (d.f === "rel") row.at = Math.max(S.inT, Math.min(S.outT - 0.1, S.inT + (parseFloat(v) || 0)));
+    else if (d.f === "length") row.length = parseFloat(v) > 0 ? parseFloat(v) : null;
+    else if (d.f === "loop" || d.f === "sound") row[d.f] = ev.target.checked;
+    else if (d.f === "pos") { if (v) ovPlace(S, row, v); }
+    else if (d.f === "wpct") { row.w = Math.max(0.05, Math.min(1, (parseFloat(v) || 100) / 100)); ovPlace(S, row, row.pos || "mid"); }
+    else if (d.f === "opct") row.opacity = Math.max(0.05, Math.min(1, (parseFloat(v) || 100) / 100));
+    else if (d.f === "fade_in" || d.f === "fade_out") row[d.f] = Math.max(0, Math.min(10, parseFloat(v) || 0));
+    drawLayers(S); update(S); });
+  list.addEventListener("click", ev => { const set = ev.target.dataset.set, del = ev.target.dataset.del;
+    if (set) { const [g, i] = set.split(":"); S.layers[g][+i].at = now(); drawLayers(S); update(S); }
+    else if (del) { const [g, i] = del.split(":"); S.layers[g].splice(+i, 1); laySync(S, S.cur, true); drawLayers(S); update(S); } });
+}
+// Preview: extra sound plays along with the preview video, overlays are painted into the
+// portrait picture. Browsers cannot go above 100 % volume; the render can.
+function layEl(S, key, name, kind) {
+  let el = S.layEls[key];
+  if (!el || el.dataset.asset !== name) {
+    if (el) { try { el.pause(); } catch (e) {} }
+    el = kind === "image" ? new Image() : document.createElement(kind === "video" ? "video" : "audio");
+    el.dataset.asset = name; el.preload = "auto"; el.src = `${BASE}/api/assets/${encodeURIComponent(name)}`;
+    if (kind === "video") { el.muted = true; el.playsInline = true; }
+    S.layEls[key] = el;
+  }
+  return el;
+}
+function laySync(S, t, stop) {
+  if (!S.layers || S.w.mode !== "source" || !S.p.isConnected) return;
+  const playing = !stop && !S.pv.paused;
+  try { S.pv.volume = Math.min(1, S.layers.main_volume); } catch (e) {}
+  const drive = (el, row, len, vol, loop) => {
+    const off = t - row.at, inside = t !== undefined && off >= 0 && off < len;
+    if (!inside || !playing) { if (!el.paused) el.pause(); return; }
+    const dur = el.duration || 0, want = loop && dur ? off % dur : off;
+    if (Math.abs((el.currentTime || 0) - want) > 0.35) { try { el.currentTime = want; } catch (e) {} }
+    el.volume = Math.min(1, vol); el.muted = vol <= 0;
+    if (el.paused) el.play().catch(() => {});
+  };
+  S.layers.audio.forEach((a, i) => drive(layEl(S, "a" + i, a.asset, "audio"), a, layLen(S, a, false), a.volume, a.loop));
+  S.layers.overlays.forEach((o, i) => { const as = layAsset(S, o.asset);
+    if (!as || as.kind !== "video") return;
+    const el = layEl(S, "o" + i, o.asset, "video"); el.muted = !o.sound;
+    drive(el, o, layLen(S, o, true), o.sound ? o.volume : 0, false); });
+}
+function layDraw(S, g, cv) {
+  if (!S.layers || S.cur === undefined) return;
+  S.layers.overlays.forEach((o, i) => { const as = layAsset(S, o.asset); if (!as) return;
+    const off = S.cur - o.at;
+    if (off < 0 || off >= layLen(S, o, true)) return;
+    const el = layEl(S, "o" + i, o.asset, as.kind), b = ovBox(S, o);
+    if (as.kind === "video" && S.pv.paused && Math.abs((el.currentTime || 0) - off) > 0.2) { try { el.currentTime = off; } catch (e) {} }
+    g.globalAlpha = o.opacity;
+    try { g.drawImage(el, b.x * cv.width, b.y * cv.height, b.w * cv.width, b.h * cv.height); } catch (e) {}
+    g.globalAlpha = 1; });
+}
+// ------------------------------------------------------------- timeline zoom
+// S.v0..S.v1 is the part of the timeline range (S.w.min..S.w.max) that is on screen.
+const ZOOM_MIN_SPAN = 1.5;
+function zoomFine(S) { return (S.v1 - S.v0) < 30; }
+function zoomTo(S, a, b) {
+  const full = S.w.max - S.w.min, span = Math.min(full, Math.max(Math.min(ZOOM_MIN_SPAN, full), b - a));
+  let v0 = (a + b) / 2 - span / 2;
+  v0 = Math.max(S.w.min, Math.min(S.w.max - span, v0));
+  S.v0 = v0; S.v1 = v0 + span;
+  const x = full / span;
+  S.q('[data-a="zinfo"]').textContent = x > 1.05 ? `${x.toFixed(1).replace(".", ",")}× · sichtbar ${tfmt(span)}` : "";
+  drawTl(S, S.cur); drawSig(S); drawAc(S); drawSegs(S);
+  if (typeof drawLanes === "function") drawLanes(S);
+}
+// factor < 1 zooms in; the time under `at` stays where it is on screen
+function zoomBy(S, factor, at) {
+  const span = S.v1 - S.v0, f = (at - S.v0) / (span || 1), ns = span * factor;
+  zoomTo(S, at - f * ns, at - f * ns + ns);
+}
+function zoomPan(S, share) { const d = (S.v1 - S.v0) * share; zoomTo(S, S.v0 + d, S.v1 + d); }
 function moveHandle(S, which, t) {
-  t = Math.round(t * 10) / 10;
+  t = zoomFine(S) ? Math.round(t * 100) / 100 : Math.round(t * 10) / 10;
   if (which === "in") S.inT = Math.max(S.w.min, Math.min(t, S.outT - 1));
   else S.outT = Math.min(S.w.max, Math.max(t, S.inT + 1));
   seek(S, which === "in" ? S.inT : Math.max(S.inT, S.outT - 2));
@@ -760,25 +1054,27 @@ function snap(S, t) {
   for (const c of S.cuts) if (Math.abs(c - t) < dist) { dist = Math.abs(c - t); best = c; }
   return best;
 }
-function pct(S, t) { return ((t - S.w.min) / ((S.w.max - S.w.min) || 1) * 100) + "%"; }
+function pct(S, t) { return ((t - S.v0) / ((S.v1 - S.v0) || 1) * 100) + "%"; }
 function drawTl(S, cur) {
   const q = S.q, long = S.w.mode === "source";
   q(".orig").style.left = pct(S, S.w.start); q(".orig").style.width = `calc(${pct(S, S.w.end)} - ${pct(S, S.w.start)})`;
   q(".sel").style.left = pct(S, S.inT); q(".sel").style.width = `calc(${pct(S, S.outT)} - ${pct(S, S.inT)})`;
   q('[data-h="in"]').style.left = pct(S, S.inT); q('[data-h="out"]').style.left = pct(S, S.outT);
   if (cur !== undefined) q(".ph").style.left = pct(S, Math.min(S.w.max, Math.max(S.w.min, cur)));
-  q('[data-a="tmin"]').textContent = tfmt(S.w.min, long);
-  q('[data-a="tmax"]').textContent = tfmt(S.w.max, long);
-  q('[data-a="tcur"]').textContent = `In ${tfmt(S.inT, long)} · Länge ${tfmt(S.outT - S.inT)} · Out ${tfmt(S.outT, long)}`;
+  const fine = zoomFine(S);
+  q('[data-a="tmin"]').textContent = tfmt(S.v0, long, fine);
+  q('[data-a="tmax"]').textContent = tfmt(S.v1, long, fine);
+  q('[data-a="tcur"]').textContent = `In ${tfmt(S.inT, long, fine)} · Länge ${tfmt(S.outT - S.inT, false, fine)} · Out ${tfmt(S.outT, long, fine)}`;
 }
 function drawSig(S) {
   const cv = S.q(".sig"), w = cv.clientWidth || 600, h = 26;
   cv.width = w; const g = cv.getContext("2d"); g.clearRect(0, 0, w, h);
-  const span = (S.w.max - S.w.min) || 1;
+  const span = (S.v1 - S.v0) || 1, full = (S.w.max - S.w.min) || 1;
   const bar = (sig, color, y0, hh) => { g.fillStyle = color; for (const [t, s] of sig) {
-    const x = (t - S.w.min) / span * w; g.fillRect(x, y0 + hh * (1 - s), Math.max(2, w / 200), hh * s); } };
+    const x = (t - S.v0) / span * w; if (x < -w || x > 2 * w) continue;
+    g.fillRect(x, y0 + hh * (1 - s), Math.max(2, w / 200 * full / span), hh * s); } };
   bar(S.audio, "#76828D", 0, h / 2 - 1); bar(S.chat, "#4FB5B5", h / 2, h / 2);
-  g.fillStyle = "#76828D"; for (const c of S.cuts) g.fillRect((c - S.w.min) / span * w, h - 3, 1, 3);
+  g.fillStyle = "#76828D"; for (const c of S.cuts) g.fillRect((c - S.v0) / span * w, h - 3, 1, 3);
 }
 
 // ------------------------------------------------------------------ autocut
@@ -887,8 +1183,8 @@ function update(S) {
   q('[data-a="kindnote"]').textContent = story ? "Story: ohne Text und ohne Threads, 24 Stunden sichtbar" : "";
   q('[data-a="cap"]').disabled = story;
   const unrendered = S.w.rendered === false;
-  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S);
-  drawAc(S); drawSegs(S);
+  const dirty = unrendered || Math.abs(S.inT - S.w.start) > 0.05 || Math.abs(S.outT - S.w.end) > 0.05 || cropDirty(S) || acDirty(S) || layDirty(S);
+  drawAc(S); drawSegs(S); drawLanes(S);
   const later = S.p.querySelector('input[value="later"]').checked;
   const errs = plats.filter(p => !ck.ok[p]).map(p => ck.err[p]);
   let why = "";
@@ -900,7 +1196,7 @@ function update(S) {
   else if (later && !q('[data-a="at"]').value) why = "Uhrzeit wählen";
   const send = q('[data-a="send"]');
   send.disabled = !!why || S.busy || !POSTING;
-  send.textContent = dirty && !S.locked ? "erst Schritt 4: rendern" : story ? "Als Story an Handy senden" : "An Handy senden";
+  send.textContent = dirty && !S.locked ? "erst Schritt 5: rendern" : story ? "Als Story an Handy senden" : "An Handy senden";
   q('[data-a="err"]').textContent = (why && why !== "Plattform wählen" && why !== "Text fehlt") ? why : "";
   q('[data-a="render"]').disabled = S.locked || S.busy || !dirty;
   q('[data-a="reset"]').disabled = S.locked || S.busy;
@@ -917,7 +1213,7 @@ async function runTrim(S, path, body) {
   try {
     const r = await api("POST", S.url + path, body || null);
     S.w = r.window; S.inT = S.w.start; S.outT = S.w.end;
-    segInit(S); drawSegs(S);
+    segInit(S); layInit(S); S.v0 = S.w.min; S.v1 = S.w.max; S.q('[data-a="zinfo"]').textContent = ""; drawSegs(S);
     if (path === "/reset") { S.ac = []; S.acInfo = ""; drawAcList(S); }
     S.acSkip = false;
     setPreviewSrc(S);

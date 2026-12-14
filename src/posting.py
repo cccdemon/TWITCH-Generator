@@ -134,7 +134,7 @@ _store_lock = threading.Lock()
 
 
 def _empty() -> dict:
-    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None, "crops": None}
+    return {"trim": None, "caption": None, "ai_tags": None, "posts": [], "cuts": None, "crops": None, "layers": None}
 
 
 def is_locked(entry: dict) -> bool:
@@ -308,11 +308,13 @@ def window(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict) -> dic
                 # autocut ranges the rendered clip was made with ([a, b] in VOD seconds)
                 "cuts": (entry.get("cuts") or []) if is_rendered(vod_dir, clip) else [],
                 # picture regions that take over inside the clip: [{"at": VOD second, ...crop}]
-                "crops": entry.get("crops") or []}
+                "crops": entry.get("crops") or [],
+                # extra sound tracks and overlays (assets.validate_layers), times in VOD seconds
+                "layers": entry.get("layers")}
     length = clip_stage.probe_duration(vod_dir / "clips" / clip)
     return {"kind": kind, "mode": "clip", "source": has_source, "raw": False, "rendered": True,
             "start": 0.0, "end": length, "min": 0.0, "max": length, "orig_start": 0.0,
-            "orig_end": length, "crop": None, "cuts": [], "crops": []}
+            "orig_end": length, "crop": None, "cuts": [], "crops": [], "layers": None}
 
 
 LAYOUTS = ("split", "crop")  # split: facecam top / game bottom; crop: game fills 9:16
@@ -372,7 +374,7 @@ def validate_crops(changes, start: float, end: float) -> list[dict]:
 
 def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, cfg,
                    facecam, segments, crop: dict | None = None, cuts: list | None = None,
-                   changes: list | None = None) -> None:
+                   changes: list | None = None, layers: dict | None = None) -> None:
     from . import autocut
     from . import clip as clip_stage
 
@@ -399,13 +401,14 @@ def _render_source(vod_dir: Path, clip: str, start: float, end: float, moments, 
         title=_moment(clip, moments).get("title", ""),
         keep=autocut.keep_ranges(start, end, cuts) if cuts else None,
         changes=changes or None,
+        layers=layers or None,
     )
 
 
 def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict[int, dict],
                cfg: dict, facecam: dict | None, segments, crop: dict | None = None,
-               cuts: list | None = None, crops: list | None = None) -> dict:
-    from . import autocut
+               cuts: list | None = None, crops: list | None = None, layers: dict | None = None) -> dict:
+    from . import assets, autocut
     from . import clip as clip_stage
 
     vod_dir = Path(vod_dir)
@@ -430,13 +433,16 @@ def apply_trim(vod_dir: Path, clip: str, start: float, end: float, moments: dict
     crops = validate_crops(crops, start, end)
     if crops and w["mode"] != "source":
         raise ValueError("Bildwechsel gehen nur, solange Rohstück oder Original-Video da sind")
+    layers = assets.validate_layers(layers, start, end)
+    if layers and w["mode"] != "source":
+        raise ValueError("Tonspuren und Overlays gehen nur, solange Rohstück oder Original-Video da sind")
     if w["mode"] == "source":
         crop = crop or store.get(clip).get("crop")
         if crops and not crop:
             raise ValueError("Bildwechsel brauchen einen Bildausschnitt für den Anfang des Clips")
-        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts, crops)
+        _render_source(vod_dir, clip, start, end, moments, cfg, facecam, segments, crop, cuts, crops, layers)
         store.update(clip, trim={"mode": "source", "start": start, "end": end}, crop=crop, cuts=cuts or None,
-                     crops=crops or None)
+                     crops=crops or None, layers=layers)
     else:
         path = vod_dir / "clips" / clip
         backup = vod_dir / "clips" / ".orig" / clip
@@ -467,5 +473,5 @@ def reset_trim(vod_dir: Path, clip: str, moments: dict[int, dict], cfg: dict,
         os.replace(backup, vod_dir / "clips" / clip)
     else:
         raise ValueError("nichts zurückzusetzen")
-    store.update(clip, trim=None, crop=None, cuts=None, crops=None)
+    store.update(clip, trim=None, crop=None, cuts=None, crops=None, layers=None)
     return window(vod_dir, clip, moments, cfg)

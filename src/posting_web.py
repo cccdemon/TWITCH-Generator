@@ -381,7 +381,73 @@ def post_trim(request: Request, vod: str, clip: str, body: dict = Body(...)) -> 
         raise HTTPException(400, "start/end fehlen")
     crop = body.get("crop")
     return JSONResponse({"window": _trim_call(posting.apply_trim, vod, clip, start, end, crop=crop,
-                                              cuts=body.get("cuts"), crops=body.get("crops"))})
+                                              cuts=body.get("cuts"), crops=body.get("crops"),
+                                              layers=body.get("layers"))})
+
+
+# ----------------------------------------------------------- media library ----
+_ASSET_MAX = 2 * 2**30        # bytes per file
+
+
+@router.get("/api/assets")
+def assets_list(request: Request) -> JSONResponse:
+    from . import assets
+    _user(request)
+    return JSONResponse({"assets": assets.listing()})
+
+
+@router.put("/api/assets")
+async def assets_upload(request: Request, name: str) -> JSONResponse:
+    """Add a sound, picture or video to the library (raw request body, streamed to disk)."""
+    import secrets
+
+    from . import assets
+    _user(request)
+    safe = assets.safe_name(name)
+    if assets.kind_of(safe) is None:
+        allowed = ", ".join(sorted(assets.AUDIO | assets.IMAGE | assets.VIDEO))
+        raise HTTPException(415, f"Dateityp nicht unterstützt — erlaubt: {allowed}")
+    dest = assets.assets_dir() / safe
+    tmp = dest.with_name(f"{safe}.{secrets.token_hex(4)}.part")
+    size = 0
+    try:
+        with tmp.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > _ASSET_MAX:
+                    raise HTTPException(413, "Datei größer als 2 GB")
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "leere Datei")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    entry = assets.info(safe)
+    if entry is None or (entry["kind"] != "image" and not entry.get("duration")):
+        assets.remove(safe)
+        raise HTTPException(415, "Datei lässt sich nicht als Ton, Bild oder Video lesen")
+    return JSONResponse({"ok": True, "asset": entry})
+
+
+@router.get("/api/assets/{name}")
+def assets_file(request: Request, name: str):
+    from fastapi.responses import FileResponse
+
+    from . import assets
+    _user(request)
+    p = assets.path_of(name)
+    if p is None or assets.kind_of(name) is None:
+        raise HTTPException(404, "nicht in der Mediathek")
+    return FileResponse(p, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.delete("/api/assets/{name}")
+def assets_delete(request: Request, name: str) -> JSONResponse:
+    from . import assets
+    _user(request)
+    if not assets.remove(name):
+        raise HTTPException(404, "nicht in der Mediathek")
+    return JSONResponse({"ok": True})
 
 
 @router.post("/api/post/{vod}/{clip}/autocut")

@@ -324,6 +324,86 @@ def _pieces_graph(pieces: list[dict], audio_keep: list[tuple[float, float]], wid
     return ";".join(g), "[vcut]", "[acut]"
 
 
+def _layers_graph(layers: dict, keep: list[tuple[float, float]], total: float, vlabel: str, alabel: str | None,
+                  width: int, height: int, first_input: int = 1) -> tuple[list[str], str, str, str | None]:
+    """Extra inputs and filters for a clip's layers, appended to a graph that ends in
+    `vlabel` / `alabel`: (input arguments, graph, video label, audio label).
+
+    layers: validated by assets.validate_layers, with `at` already relative to the start
+    of the cut window. keep: the kept ranges of the window, to place a layer where its
+    moment lands once the cuts are out. total: length of the finished clip. Sound and
+    overlays then run on the finished clip's timeline; they are not cut by autocut."""
+    from . import assets
+
+    inputs: list[str] = []
+    g: list[str] = []
+    idx = first_input
+    v = vlabel
+    tracks: list[str] = []
+    main_vol = float(layers.get("main_volume", 1.0))
+    if alabel:
+        g.append(f"{alabel}volume={main_vol:.3f}[lmain]")
+        tracks.append("[lmain]")
+
+    def sound(i: int, t0: float, length: float, vol: float, fade_in: float, fade_out: float, tag: str) -> None:
+        chain = [f"atrim=0:{length:.3f}", "asetpts=PTS-STARTPTS", f"volume={vol:.3f}"]
+        if fade_in > 0:
+            chain.append(f"afade=t=in:st=0:d={min(fade_in, length):.2f}")
+        if fade_out > 0:
+            chain.append(f"afade=t=out:st={max(0.0, length - fade_out):.3f}:d={min(fade_out, length):.2f}")
+        chain.append(f"adelay={int(round(t0 * 1000))}:all=1")
+        g.append(f"[{i}:a]" + ",".join(chain) + f"[{tag}]")
+        tracks.append(f"[{tag}]")
+
+    for k, ov in enumerate(layers.get("overlays") or []):
+        entry = assets.info(ov["asset"]) or {}
+        path = assets.path_of(ov["asset"])
+        t0 = assets.to_output_time(float(ov["at"]), keep)
+        room = total - t0
+        if path is None or room < 0.05:
+            continue
+        image = entry.get("kind") == "image"
+        own = float(entry.get("duration") or 0.0)
+        length = min(room, float(ov.get("length") or 0.0) or (room if image else (own or room)))
+        px = max(2, int(round(width * float(ov["w"]))))
+        x, y = int(round(width * float(ov["x"]))), int(round(height * float(ov["y"])))
+        alpha = f",colorchannelmixer=aa={float(ov.get('opacity', 1.0)):.3f}" if float(ov.get("opacity", 1.0)) < 0.995 else ""
+        if image:
+            inputs += ["-loop", "1", "-framerate", "30", "-i", str(path)]
+            g.append(f"[{idx}:v]scale={px}:-1,format=rgba{alpha}[lo{k}]")
+        else:
+            inputs += ["-i", str(path)]
+            # shifted onto the clip's timeline, so it starts playing where it appears
+            g.append(f"[{idx}:v]trim=0:{length:.3f},setpts=PTS-STARTPTS+{t0:.3f}/TB,scale={px}:-1,format=rgba{alpha}[lo{k}]")
+            if ov.get("sound") and entry.get("has_audio"):
+                sound(idx, t0, length, float(ov.get("volume", 1.0)), 0.0, 0.0, f"los{k}")
+        g.append(f"{v}[lo{k}]overlay=x={x}:y={y}:eof_action=pass:enable='between(t,{t0:.3f},{t0 + length:.3f})'[lv{k}]")
+        v = f"[lv{k}]"
+        idx += 1
+
+    for k, tr in enumerate(layers.get("audio") or []):
+        entry = assets.info(tr["asset"]) or {}
+        path = assets.path_of(tr["asset"])
+        t0 = assets.to_output_time(float(tr["at"]), keep)
+        room = total - t0
+        if path is None or room < 0.05:
+            continue
+        own = float(entry.get("duration") or 0.0)
+        loop = bool(tr.get("loop"))
+        length = min(room, float(tr.get("length") or 0.0) or (room if loop else (own or room)))
+        inputs += (["-stream_loop", "-1"] if loop else []) + ["-i", str(path)]
+        sound(idx, t0, length, float(tr.get("volume", 1.0)), float(tr.get("fade_in", 0.0)), float(tr.get("fade_out", 0.0)), f"la{k}")
+        idx += 1
+
+    if not tracks:
+        return inputs, ";".join(g), v, None
+    # normalize=0: every track keeps the level that was set; the limiter only catches peaks.
+    # apad + atrim pin the sound to the picture's length whatever the tracks' lengths are.
+    g.append("".join(tracks) + f"amix=inputs={len(tracks)}:normalize=0:dropout_transition=0,"
+             f"alimiter=limit=0.97,apad,atrim=0:{total:.3f}[lmix]")
+    return inputs, ";".join(g), v, "[lmix]"
+
+
 def render_custom(
     source: Path,
     out_path: Path,
@@ -342,6 +422,7 @@ def render_custom(
     seek: float | None = None,
     keep: list[tuple[float, float]] | None = None,
     changes: list[dict] | None = None,
+    layers: dict | None = None,
 ) -> Path:
     """Render one clip from an explicit trim window + crop regions (GUI editor).
 
@@ -356,6 +437,8 @@ def render_custom(
     `changes`: picture regions that take over inside the clip, [{"at": VOD second,
     "layout", "cam", "game", "top"}]; from `at` on that spec replaces layout/facecam/
     game/top until the next change. Hard cut, no transition.
+    `layers`: extra sound tracks and overlays (assets.validate_layers; times in VOD
+    seconds). They are placed on the finished clip's timeline and mixed in the same pass.
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     start = max(0.0, float(start))
@@ -388,8 +471,9 @@ def render_custom(
     rel = [(a, b) for a, b in rel if b - a > 0.02]
     marks = sorted((c for c in changes or [] if 0.04 < float(c["at"]) - start < duration - 0.04),
                    key=lambda c: float(c["at"]))
-    if marks:
-        # every kept range is split at the change points; each piece carries the spec valid there
+    if marks or layers:
+        # every kept range is split at the change points; each piece carries the spec valid there.
+        # Layers use the same graph (one piece when nothing changes): it ends in labels to build on.
         specs = [{"layout": layout, "cam": facecam, "game": game, "top": top}] + marks
         edges = [0.0] + [float(c["at"]) - start for c in marks] + [duration]
         pieces = []
@@ -403,8 +487,21 @@ def render_custom(
             del cmd[-6:]                                  # -filter_complex graph -map v -map 0:a?
         else:
             del cmd[-2:]                                  # -vf chain
-        graph, vcut, acut = _pieces_graph(pieces, rel or [(0.0, duration)], width, height, has_audio(source),
+        kept = rel or [(0.0, duration)]
+        graph, vcut, acut = _pieces_graph(pieces, kept, width, height, has_audio(source),
                                           _subtitles_filter(srt_path) if has_subs else None)
+        if layers:
+            total = sum(pc["end"] - pc["start"] for pc in pieces)
+            local = {**layers,
+                     "audio": [{**a, "at": float(a["at"]) - start} for a in layers.get("audio") or []],
+                     "overlays": [{**o, "at": float(o["at"]) - start} for o in layers.get("overlays") or []]}
+            extra, lgraph, vcut, lmix = _layers_graph(local, kept, total, vcut, acut, width, height)
+            acut = lmix or acut
+            if lgraph:
+                graph += ";" + lgraph
+            at = cmd.index("-t")                          # inputs must stand before the output options
+            cmd[at:at] = extra
+            cmd[cmd.index("-t") + 1] = f"{total:.3f}"     # looped stills never end on their own
         cmd += ["-filter_complex", graph, "-map", vcut]
         if acut:
             cmd += ["-map", acut]
