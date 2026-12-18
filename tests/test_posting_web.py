@@ -312,4 +312,4 @@ def test_story_needs_no_text_and_is_passed_on(client, vod, monkeypatch):
     assert seen["story"] is True and seen["threads"] is False and seen["caption"] == ""
     rec = posting.PostStore(vod).get(CLIP)["posts"][0]
     assert rec["story"] is True and rec["id"] == 11
-    assert 'value="story"' in client.get("/clips/555").text
+    assert 'value="story"' in client.get(f"/clips/555/{CLIP}/edit").text

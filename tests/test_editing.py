@@ -206,6 +206,6 @@ def test_split_makes_numbered_clips_with_the_same_text_and_tags(client, vod, mon
 
 
 def test_panel_page_carries_the_controls(client, vod):
-    page = client.get("/clips/321").text
+    page = client.get(f"/clips/321/{vod[1]}/edit").text
     for marker in ('data-fmt="landscape"', 'data-fx="denoise"', 'data-a="fxplay"', 'data-a="split"', "function outAR"):
         assert marker in page, marker

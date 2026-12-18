@@ -808,6 +808,29 @@ def clips_vod(request: Request, vod_id: str, msg: str | None = None, _: str = De
     )
 
 
+@app.get("/clips/{vod_id}/{filename}/edit", response_class=HTMLResponse)
+def clip_work(request: Request, vod_id: str, filename: str, _: str = Depends(current_user)) -> HTMLResponse:
+    """Work page for one clip: monitors and timeline stay put, the controls sit in tabs.
+    All clip data comes from /api/post/...; this only says which clip and its neighbours."""
+    if not (_SAFE_NAME.match(vod_id) and _SAFE_NAME.match(filename)) or not (data_dir() / vod_id).is_dir():
+        raise HTTPException(404, "no such clip")
+    clips = _clips_detail(vod_id)
+    i = next((k for k, c in enumerate(clips) if c["name"] == filename), None)
+    if i is None:
+        raise HTTPException(404, "no such clip")
+    return _TEMPLATES.TemplateResponse(
+        request, "clip_work.html",
+        {
+            "base": BASE, "vod": vod_id, "name": filename, "title": clips[i]["title"],
+            "label": _vod_label(vod_id),
+            "prev": clips[i - 1]["name"] if i else None,
+            "next": clips[i + 1]["name"] if i + 1 < len(clips) else None,
+            "index": i + 1, "count": len(clips),
+            "posting": poster_client.configured(),
+        },
+    )
+
+
 @app.post("/clips/{vod_id}/{filename}/tiktok")
 def clip_to_tiktok(vod_id: str, filename: str, _: str = Depends(current_user)) -> RedirectResponse:
     """Send one rendered clip to TikTok (inbox draft by default, see upload.tiktok in config)."""

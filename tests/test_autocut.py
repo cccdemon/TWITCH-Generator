@@ -237,5 +237,5 @@ def test_render_with_cuts_stores_them_and_reset_clears_them(client, vod, monkeyp
 
 
 def test_panel_page_carries_the_autocut_controls(client, vod):
-    page = client.get("/clips/777").text
+    page = client.get(f"/clips/777/{vod[1]}/edit").text
     assert 'data-a="acrun"' in page and "acbefore" in page and "function acActive" in page

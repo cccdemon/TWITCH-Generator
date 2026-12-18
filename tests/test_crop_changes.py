@@ -148,5 +148,5 @@ def test_render_stores_the_changes_and_reset_clears_them(client, vod, monkeypatc
 
 
 def test_panel_page_carries_the_controls(client, vod):
-    page = client.get("/clips/888").text
+    page = client.get(f"/clips/888/{vod[1]}/edit").text
     assert 'data-a="segadd"' in page and "function segFollow" in page and "Ab hier anderer Ausschnitt" in page

@@ -183,5 +183,5 @@ def test_render_stores_layers_and_reset_clears_them(client, vod, monkeypatch):
 
 
 def test_panel_page_carries_the_controls(client, vod):
-    page = client.get("/clips/999").text
+    page = client.get(f"/clips/999/{vod[1]}/edit").text
     assert 'data-a="laddaudio"' in page and 'data-z="in"' in page and "function laySync" in page and "function zoomTo" in page
